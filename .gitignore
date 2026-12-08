@@ -1,0 +1,17 @@
+data/
+profiles/
+profiles.json
+tailored/
+resume/
+digests/
+sourcer-search/results/
+sourcer-search/state.json
+_to_delete/
+__pycache__/
+*.pyc
+*.db
+*.db-journal
+config.json
+.env
+*.docx
+*.xlsx
