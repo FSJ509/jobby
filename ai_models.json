@@ -1,0 +1,14 @@
+{
+ "updated": "2026-12",
+ "note": "Suggestions only. Model names change often: check https://ollama.com/library and edit this file freely. Any model name you type in the app also works.",
+ "tiers": [
+  {"id": "small", "label": "Light laptop: about 8 GB of memory, no graphics card",
+   "models": ["qwen3.5:4b", "llama3.2:3b"], "tradeoff": "Fast enough on a normal CPU. Good for rating fit and rough drafts; keep an eye on its wording."},
+  {"id": "medium", "label": "About 16 GB of memory, or a mid-range graphics card",
+   "models": ["qwen2.5:7b", "llama3.1:8b"], "tradeoff": "Noticeably better wording and instruction-following. A draft can take a minute or two on a CPU."},
+  {"id": "large", "label": "32 GB or more of memory, or a strong graphics card",
+   "models": ["qwen2.5:14b", "qwen2.5:32b"], "tradeoff": "Best quality of the local options; needs the hardware and patience."}
+ ],
+ "embedding": "mxbai-embed-large",
+ "embedding_note": "Optional. Lets the app find your most relevant experience by meaning. Without it the app matches on keywords."
+}

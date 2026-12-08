@@ -1,0 +1,7 @@
+{
+  "auto_sweep": false,
+  "sweep_time": "07:30",
+  "ollama_url": "http://localhost:11434",
+  "location_filter": {"enabled": false, "extra_places": []},
+  "imap": null
+}

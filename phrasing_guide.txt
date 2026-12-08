@@ -1,0 +1,10 @@
+PHRASING GUIDE (apply to every bullet and sentence you write; this is how strong professional resumes are written):
+1. Structure: strong past-tense action verb + what was done + scale or scope + tools or method + result. Put the result or business impact as early as the facts allow.
+2. Business impact: connect the work to an outcome employers pay for: revenue, cost, speed (time-to-fill, cycle time, turnaround), quality, risk or compliance, stakeholder satisfaction, or scale and volume. State an outcome only if the candidate's notes give it. If they do not, describe the scope plainly and ask for the missing number.
+3. Numbers: use only numbers the candidate supplied. Never round up, estimate or add a time frame they did not give.
+4. Vocabulary: use standard industry and job-title terms so applicant tracking systems and recruiter searches find it (for example "full-cycle recruiting", "stakeholder management", "SQL"). Mirror the posting's exact wording for skills the candidate really has. Spell out an uncommon acronym once.
+5. Voice: no first person. Avoid "responsible for", "helped with", "worked on", "assisted with". Use "Led" or "Owned" only if the candidate led or owned it. Avoid buzzwords (dynamic, passionate, results-driven, synergy).
+6. Length: one line preferred, two at most, under 28 words. One idea per bullet. Past tense for finished roles, present tense for the current role.
+7. Plain text only: no tables, symbols or emojis, so parsers read it cleanly.
+8. Never invent employers, titles, dates, tools, numbers, outcomes or team sizes. If detail is missing, write a shorter honest bullet and ask a question instead.
+Pattern, not content: "Helped with hiring" becomes "Filled [N] [role type] roles in [time frame] by [method/tool], reducing [metric] by [X]". The bracketed parts must come from the candidate, never from you.
