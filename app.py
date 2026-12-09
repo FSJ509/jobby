@@ -7,6 +7,7 @@ from email.header import decode_header
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 import workshop, job_alerts, smart_add, locfilter, jobfacts, searchprefs
+import resumeimport
 from watchlist import SLUG_OK, parse_company_input, drop_slugs, workday_lines
 
 HERE = Path(__file__).parent
@@ -488,6 +489,7 @@ def mail_job():
             full = sub + " " + body; head = frm + " " + sub
             cands = [r for r in roles if role_matches(r, head, full, frm)]
             cands = [r for r in cands if r["app_status"] != "not_applied" or RECV.search(full) or REJ.search(full)]
+            if c.execute("SELECT 1 FROM mail_hits WHERE sender=? AND subject=? AND at=?", (frm, sub, at)).fetchone(): continue
             if not cands and RECV.search(sub):
                 nm = next((m.group(1).strip() for m in NAME_IN_SUBJ.finditer(sub) if len(m.group(1).strip()) >= 2), None)
                 if nm and not any(norm(nm) == norm(r["company"]) for r in roles):
@@ -965,7 +967,7 @@ class H(BaseHTTPRequestHandler):
         if m:
             b = ics(m.group(1))
             return self.send(b, ctype="text/calendar", extra={"Content-Disposition": 'attachment; filename="job-event.ics"'}) if b else self.send({"error": "set a follow-up date or interview time first"}, 400)
-        if p == "/api/kb": return self.send({"entries": workshop.list_entries(), "import_path": str(cfg().get("kb_import_path") or KB), "ai": workshop.ai_conf()})
+        if p == "/api/kb": return self.send({"entries": workshop.list_entries(), "ai": workshop.ai_conf()})
         m = re.match(r"/api/highlight/(.+)", p)
         if m:
             res = workshop.highlight(urllib.request.unquote(m.group(1)))
@@ -1050,12 +1052,25 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/kb/add":
             i = workshop.add_entry(b.get("kind", "experience"), b.get("text", ""), b.get("employer", ""), b.get("role", ""), b.get("period", ""), "manual", None, b.get("supersedes"))
             return self.send({"ok": bool(i), "id": i, "msg": "Added." if i else "Not added (empty or already in the database)."})
-        if p == "/api/kb/samples": return self.send({"msg": workshop.import_samples(TAILORED)})
-        if p == "/api/kb/import": return self.send({"msg": workshop.import_markdown(b.get("path") or cfg().get("kb_import_path") or KB)})
-        if p == "/api/kb/paste":
-            n = sum(bool(workshop.add_entry(b.get("kind", "imported"), ln.strip("-* ").strip(), b.get("employer", ""), source="paste")) for ln in (b.get("text") or "").splitlines() if len(ln.strip()) > 8)
-            if b.get("kind") == "cover_letter_sample": n = int(bool(workshop.add_entry("cover_letter_sample", b.get("text", ""), source="paste")))
-            return self.send({"msg": f"Added {n} entries."})
+        if p == "/api/kb/read":                 # preview only: reads a file or pasted text in memory, saves nothing
+            try: return self.send(resumeimport.read(b.get("name"), b.get("b64"), b.get("text"), b.get("what")))
+            except resumeimport.Problem as e: return self.send({"ok": False, "msg": str(e)})
+        if p == "/api/kb/commit":               # saves only the lines the person ticked
+            ok_kinds = {"experience", "achievement", "skill", "education", "story", "note"}
+            added = dup = 0
+            for it in (b.get("items") or [])[:resumeimport.MAX_ITEMS]:
+                if not isinstance(it, dict): continue
+                t = str(it.get("text", "")).strip()[:2000]
+                if not t: continue
+                k = it.get("kind") if it.get("kind") in ok_kinds else "experience"
+                if workshop.add_entry(k, t, str(it.get("employer", ""))[:200], "", str(it.get("period", ""))[:60], source="import"): added += 1
+                else: dup += 1
+            smp = b.get("sample") if isinstance(b.get("sample"), dict) else {}
+            sk = smp.get("kind") if smp.get("kind") in ("resume_sample", "cover_letter_sample") else None
+            sample = bool(sk and str(smp.get("text", "")).strip() and workshop.add_entry(sk, str(smp["text"]).strip()[:6000], str(smp.get("label", ""))[:80], source="import"))
+            msg = (f"Added {added} {'entry' if added == 1 else 'entries'} to your experience database" + (f" ({dup} were already there)" if dup else "") if (added or dup) else "") 
+            if sample: msg += ("; " if msg else "") + "saved as a writing sample (wording only, never used as a fact)"
+            return self.send({"ok": True, "msg": (msg or "Nothing new was added") + "."})
         if p in ("/api/workshop/analyze", "/api/workshop/generate"):
             kind = b.get("kind", "resume")
             if workshop.is_manual() and not b.get("reply"):

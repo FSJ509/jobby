@@ -16,20 +16,20 @@ Built with Python's standard library only (no packages to install) and one HTML 
 
 ## Install and start
 
-**1. Get Python 3.9 or newer** (free, from https://www.python.org/downloads/). On Windows, tick **Add python.exe to PATH** in the installer. Mac and most Linux systems already have `python3`.
+**1. Get Python 3.9 or newer** (free, from https://www.python.org/downloads/). On Windows, tick **Add python.exe to PATH** in the installer. On a Mac, open Terminal and type `python3 --version`; if Python is missing, macOS offers to install Apple's developer tools, or you can use the installer from python.org.
 
 **2. Download Jobby.** On the GitHub page click **Code**, then **Download ZIP**, and unzip it somewhere you control, such as `Documents\Jobby`. Keep it out of OneDrive, Dropbox and other synced folders (see SECURITY.md).
 
 **3. Start it.**
 - **Windows:** double-click `start_jobby.bat`.
-- **Mac or Linux:** open a terminal in the folder and run `sh start_jobby.sh`.
+- **Mac or Linux:** open Terminal, go to the Jobby folder (`cd` and drag the folder into the window), and run `sh start_jobby.sh`. Then open `http://127.0.0.1:8765` in your browser if it did not open by itself. Mac is untested (see "What has been tested" below).
 - Or, anywhere: `python app.py` (or `python3 app.py`).
 
-Jobby opens in its own window (or your browser) at `http://localhost:8765`. Nothing is sent anywhere when it starts, and it does not search the web until you ask.
+Jobby opens at `http://localhost:8765`: in its own app-style window on Windows when Edge or Chrome is installed, otherwise in your browser. Nothing is sent anywhere when it starts, and it does not search the web until you ask.
 
 **4. First run, in this order:**
 1. **Connect an AI** (a screen appears by itself). Choose **No AI connected** to skip it; most features work without one. You can change this later with the **AI … Set up** button.
-2. **Knowledge** (left menu): paste your resume so the Match view and drafting have facts to work from.
+2. **Knowledge** (left menu): click **Choose a file…** and pick your resume (Word `.docx`, `.txt` or `.md`), or paste the text. You see a preview, untick anything that is not a true fact, and choose whether Jobby uses it as facts, as a writing sample, or both. PDFs cannot be read directly: copy the text out of the PDF and paste it.
 3. **⚙ Search settings:** type the job titles you want (or pick a quick start), and choose full-time, part-time or contract.
 4. **Companies** (left menu): paste company names or careers-page links and click **Add and check**. Jobby tells you right away whether it found each one.
 5. **Run sweep.** Or skip steps 3 to 5 and use **+ Add a job** to paste any link or posting.
@@ -68,6 +68,32 @@ Jobby never asks for or stores an API key. You give it the name of an environmen
 
 ## Privacy and safety (read this)
 See `SECURITY.md`. In short: the server only answers requests from your own computer, everything is stored in files next to the app, nothing is sent anywhere unless you pick a cloud AI, paste into a chat, or run a sweep (which reads public job boards), and files are **not encrypted** on disk. Use separate Windows/Mac/Linux accounts, or full-disk encryption, if you share a computer.
+
+## What has been tested
+Jobby was built and used on one Windows PC, so please read this before relying on it.
+
+**Tested:**
+- The unit tests in `tests/` (profiles and PINs, secure delete, search settings, company and Workday link parsing). Run them yourself with the command under "Tests".
+- Automated checks on Linux, with no internet connection and simulated job boards: the local-only guard (requests from other websites are refused), a clean install from a fresh copy, search settings, adding and removing companies, and the "Erase all data" flow.
+- Everyday use on the author's Windows PC, including adding real companies on the Companies page.
+
+**Not tested, or only partly tested:**
+- **Mac, and real-world use on Linux.** The code is plain Python and should work, but nobody has used it on a Mac, and on Linux only the automated checks above have been run.
+- **A full sweep across every source.** Job boards change their formats without warning, so a source can stop working. Jobby says which companies it could and could not read.
+- **Workday links.** The link parser is tested, but only a few real Workday sites have been tried.
+- **Email scan setup.** It follows each provider's published IMAP settings, but has not been tried with every provider listed above.
+- **AI connections.** Ollama is the best tested. LM Studio, llama.cpp, Jan, other OpenAI-style servers and Anthropic use standard interfaces but have not each been tried.
+- **Automatic daily sweeps** (`auto_sweep`, `run_daily.bat`).
+- **Screen readers and keyboard-only use.** Some parts are likely not accessible yet.
+- **Python 3.9 to 3.11.** Checked by a code scan for newer-only features, but only run on newer versions.
+
+If something here does not work for you, that is useful to know. See below.
+
+## Feedback and bugs
+- **Something broke, or a feature would help?** Open an issue: on the GitHub page click **Issues**, then **New issue**.
+- **A security problem?** Do not post it publicly. Use the Security tab, **Report a vulnerability** (see `SECURITY.md`).
+- **Please keep personal information out of anything you post.** Do not paste your resume, email addresses, API keys, job notes or the contents of your `data` folder. Say which system you use (Windows, Mac or Linux), your Python version (`python --version`), and what you clicked before the problem. Copy the message on screen, nothing else.
+- This is a one-person project. Replies may be slow, and it comes with no warranty (see `LICENSE`).
 
 ## Tests
 `python -m unittest discover -s tests`
