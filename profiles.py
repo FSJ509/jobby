@@ -155,9 +155,10 @@ class Registry:
             if p.get("legacy"): return False, "The original profile uses your existing project folders, so the app will not delete it. Delete those files yourself if you really want them gone."
             if pid == self.reg["active"]: return False, "Switch to another profile first, then delete this one."
             if (confirm_name or "").strip() != p["name"]: return False, "The name you typed does not match."
-            ok, msg = self.check_pin(pid, pin)
-            if not ok: return False, msg
             d = (self.root / pid)
+            if d.exists():   # a PIN protects data; once the folder is already gone there is nothing left to protect
+                ok, msg = self.check_pin(pid, pin)
+                if not ok: return False, msg
             try: rd = d.resolve(); rr = self.root.resolve()
             except Exception: return False, "Could not resolve the profile folder."
             if rd.parent != rr or not ID_RE.match(pid): return False, "Refusing to delete: the folder is not where the app expects it."

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-sourcer_search.py - daily sweep of company career feeds for sourcer roles.
+sourcer_search.py - daily sweep of company career feeds for the jobs you chose in Search settings.
 
 Reads public job feeds straight from each company's own applicant tracking
 system (Greenhouse, Ashby, Lever). No job boards, no logins, no API keys,
@@ -9,7 +9,6 @@ standard library only (Python 3.9+).
 Usage:
   python sourcer_search.py                # last 24 hours
   python sourcer_search.py --hours 72     # wider window
-  python sourcer_search.py --include-recruiters   # also match "Recruiter" titles
   python sourcer_search.py --selftest     # offline check of the parsing/filtering
 
 Outputs (in ./results):
@@ -29,12 +28,39 @@ STATE = HERE / "state.json"
 RESULTS = HERE / "results"
 COMPANIES = HERE / "companies.txt"
 
-INCLUDE = re.compile(r"sourc(er|ing)|talent research", re.I)
-INCLUDE_RECRUITERS = re.compile(r"recruit", re.I)
-EXCLUDE = re.compile(
-    r"strategic sourc|procurement|supply|commodity|sourcing manager|global sourcing|"
-    r"category|outsourc|resourc|open.?sourc|crowdsourc|data sourc|sourcing engineer|"
-    r"materials|construction|buyer|vendor|sourcing (specialist|lead|analyst) *\(", re.I)
+# What to look for comes from data/search.json (the app's "Search settings" screen) via searchprefs.py.
+# Run on its own without the app, this script falls back to the built-in sourcer example below.
+for _p in (HERE.parent, HERE.parent / "job-tracker", HERE / "job-tracker"):
+    if (_p / "searchprefs.py").exists():
+        sys.path.insert(0, str(_p)); break
+try:
+    import searchprefs
+except ImportError:
+    searchprefs = None
+EXAMPLE_PREFS = {"include": ["sourcer", "sourcing", "talent research"],
+                 "exclude": ["strategic sourc", "procurement", "supply", "commodity", "global sourcing", "category", "outsourc", "resourc",
+                             "open source", "open-source", "crowdsourc", "data sourc", "sourcing engineer", "materials", "construction", "buyer", "vendor"],
+                 "work_type": "any"}
+
+
+def get_matcher(wide=False):
+    """Returns (matcher, None), or (None, message) when no search has been set up yet."""
+    if searchprefs is None:
+        p = dict(EXAMPLE_PREFS)
+        if wide: p["include"] = p["include"] + ["recruit"]
+        return _Fallback(p), None
+    p = searchprefs.load()
+    if not p: return None, "No search is set up yet. Open Jobby, click Search settings, and choose the job titles you want."
+    if wide: p["include"] = p["include"] + ["recruit"]
+    return searchprefs.Matcher(p), None
+
+
+class _Fallback:
+    """Same behaviour as searchprefs.Matcher for the example list when searchprefs.py is not next to this script."""
+    def __init__(self, p):
+        self.inc = [re.compile(r"(?<![a-z0-9])" + re.escape(w.lower())) for w in p["include"]]; self.exc = [w.lower() for w in p["exclude"]]
+    def ok(self, title, *texts):
+        t = title.lower(); return any(r.search(t) for r in self.inc) and not any(x in t for x in self.exc)
 
 try:
     from zoneinfo import ZoneInfo
@@ -102,6 +128,8 @@ FETCHERS = {"gh": fetch_gh, "ab": fetch_ab, "lv": fetch_lv}
 
 def load_slugs():
     slugs = []
+    if not COMPANIES.exists():
+        return slugs
     for line in COMPANIES.read_text(encoding="utf-8").splitlines():
         if line.strip().startswith("#"):
             continue
@@ -122,10 +150,8 @@ def sweep_company(slug, ats_known, retry_unknown, get=http_json):
     return slug, worked, jobs
 
 
-def match(job, wide):
-    t = job["title"]
-    ok = INCLUDE.search(t) or (wide and INCLUDE_RECRUITERS.search(t))
-    return bool(ok) and not EXCLUDE.search(t)
+def match(job, matcher):
+    return matcher.ok(job["title"], job["emp_type"], job["location"], job["work_type"])
 
 
 def tags(job):
@@ -141,8 +167,11 @@ def fmt(dt):
     return dt.astimezone(PACIFIC).strftime("%a %b %d, %I:%M %p PT").replace(" 0", " ") if dt else "unknown"
 
 
-def run(args, get=http_json, slugs=None, now=None):
+def run(args, get=http_json, slugs=None, now=None, matcher=None):
     now = now or datetime.now(timezone.utc)
+    if matcher is None:
+        matcher, why = get_matcher(args.include_recruiters)
+        if matcher is None: raise SystemExit(why)
     cutoff = now - timedelta(hours=args.hours)
     slugs = slugs if slugs is not None else load_slugs()
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
@@ -168,7 +197,8 @@ def run(args, get=http_json, slugs=None, now=None):
         elif not boards[slug]["ats"]:
             boards[slug]["checked"] = now.isoformat()
         if worked: live += 1
-        all_jobs += [j for j in jobs if match(j, args.include_recruiters)]
+        all_jobs += [j for j in jobs if match(j, matcher)]
+        boards.setdefault(slug, {"ats": [], "checked": now.isoformat()})["open"] = len(jobs) if worked else boards.get(slug, {}).get("open", 0)
 
     fresh, newly_seen = [], []
     for j in all_jobs:
@@ -196,7 +226,7 @@ def run(args, get=http_json, slugs=None, now=None):
                 f"  - Location: {j['location'] or 'not listed'} {('| ' + j['emp_type']) if j['emp_type'] else ''}\n"
                 f"  - Link: {j['url']}\n")
 
-    md = [f"# Sourcer roles - {now.astimezone(PACIFIC).strftime('%A %b %d, %Y %I:%M %p PT')}",
+    md = [f"# Matching roles - {now.astimezone(PACIFIC).strftime('%A %b %d, %Y %I:%M %p PT')}",
           f"Window: last {args.hours} hours | boards reached: {live}/{len(slugs)} | matching open roles: {len(all_jobs)}", ""]
     md += [f"## Posted in the last {args.hours} hours ({len(fresh)})", ""]
     md += [block(j) for j in fresh] or ["None.\n"]
@@ -205,11 +235,13 @@ def run(args, get=http_json, slugs=None, now=None):
     else:
         md += ["", f"## New to this tracker but published earlier - likely reposts/refreshes ({len(newly_seen)})", ""]
         md += [block(j) for j in newly_seen] or ["None.\n"]
-    md += ["", "## Other open sourcer roles on watched boards (newest first, top 25)", ""]
+    md += ["", "## Other matching open roles on watched boards (newest first, top 25)", ""]
     md += [f"- {fmt(j['posted_dt'])} - {j['title']} - {j['company']} ({j['tags']}) {j['url']}" for j in all_jobs[:25]]
     text = "\n".join(md) + "\n"
 
     if not args.selftest:
+        (RESULTS / "last_run.json").write_text(json.dumps({"when": now.isoformat(), "companies": len(slugs), "reached": live,
+                                                           "matching": len(all_jobs), "fresh": len(fresh), "hours": args.hours}), encoding="utf-8")
         (RESULTS / f"digest-{now.astimezone(PACIFIC).strftime('%Y-%m-%d')}.md").write_text(text, encoding="utf-8")
         with open(RESULTS / "all_open_sourcer_roles.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
@@ -232,7 +264,7 @@ def selftest():
             return {"jobs": [{"id": "a", "title": "Sourcer (Contract)", "location": "SF", "workplaceType": "Hybrid", "employmentType": "Contract", "publishedAt": "2026-12-07T01:00:00.000+00:00", "jobUrl": "https://x/a"}]}
         raise OSError("404")
     class A: hours = 24; include_recruiters = False; selftest = True
-    text, fresh, allj = run(A, get=fake, slugs=["acme"], now=now)
+    text, fresh, allj = run(A, get=fake, slugs=["acme"], now=now, matcher=_Fallback(EXAMPLE_PREFS))
     assert len(allj) == 3 and len(fresh) == 2, (len(allj), len(fresh))
     assert {j["id"] for j in fresh} == {"1", "a"}
     assert "contract/temp" in [j for j in fresh if j["id"] == "a"][0]["tags"]
@@ -243,7 +275,7 @@ def selftest():
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--hours", type=int, default=24)
-    ap.add_argument("--include-recruiters", action="store_true")
+    ap.add_argument("--include-recruiters", action="store_true", help="also match titles with recruit (adds it to your Search settings for this run)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:

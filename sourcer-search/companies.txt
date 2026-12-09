@@ -1,4 +1,4 @@
-# Company job-board names (the part of the address after the board host), separated by spaces or new lines. Lines starting with # are ignored.
-# Example: jobs.lever.co/palantir -> palantir ; boards.greenhouse.io/stripe -> stripe ; jobs.ashbyhq.com/notion -> notion
-# The sweep tries Greenhouse, Ashby and Lever for each. Replace these with the companies you care about.
-stripe notion figma datadog cloudflare gitlab mongodb discord robinhood plaid ramp brex
+# Companies Jobby watches. The easiest way to change this list is Jobby's Companies page ("Add and check").
+# If you prefer to edit this file: board names go here separated by spaces or new lines. Lines starting with # are ignored.
+# A board name is the part of a careers-page address after the host:
+#   jobs.lever.co/palantir -> palantir      boards.greenhouse.io/stripe -> stripe      jobs.ashbyhq.com/notion -> notion

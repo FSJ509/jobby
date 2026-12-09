@@ -1,4 +1,4 @@
-"""Job-board lead discovery (stdlib only). Boards are LEADS, not the source of truth: every lead is checked against the
+"""Job-board lead discovery (stdlib only; searches the job-title words from Search settings). Boards are LEADS, not the source of truth: every lead is checked against the
 company's own Greenhouse/Ashby/Lever careers feed (real URL, real post date, still open?) and leads that don't verify are
 flagged. Companies that verify are appended to sourcer-search/companies.txt so the daily sweep watches them directly.
 Boards used (public feeds that ask for attribution, which the app shows as "via <board>"): Remote OK, Jobicy.
@@ -8,23 +8,27 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).parent
-SWEEP = HERE.parent / "sourcer-search"
+import searchprefs
+SWEEP = searchprefs.sweep_dir()
 OUT = SWEEP / "results" / "board_leads.csv"
 UA = {"User-Agent": "Mozilla/5.0 (JobTracker personal job search)"}
-INCLUDE = re.compile(r"sourc(er|ing)|recruit|talent (acquisition|partner)", re.I)
-EXCLUDE = re.compile(r"strategic sourcing|procurement|supply|commodity|global sourcing|category|outsourc|resourc|open-source|crowdsourc|data sourc|sourcing engineer|materials|construction|buyer|vendor|coordinator|account executive|sales", re.I)
-
 def get(url, timeout=25):
     with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8", "replace"))
 
-def keep(t): return bool(INCLUDE.search(t)) and not EXCLUDE.search(t)
+def _m(): return searchprefs.matcher()      # re-read on every call, so Search settings changes apply at once
+
+def keep(t, *more):
+    m = _m(); return bool(m and m.ok(t, *more))
+
+def words():
+    m = _m(); return (m.terms() if m else [])[:3]
 
 def remoteok(g=get):
     out = []
     for j in g("https://remoteok.com/api"):
         if not isinstance(j, dict) or "position" not in j: continue
-        if not keep(j["position"]): continue
+        if not keep(j["position"], j.get("location", "")): continue
         comp = f"${j['salary_min']:,}-${j['salary_max']:,}" if j.get("salary_min") and j.get("salary_max") else ""
         out.append(dict(company=j.get("company", ""), title=j["position"], location=j.get("location") or "Remote", url=j.get("url") or j.get("apply_url", ""),
                         posted=j.get("date", ""), board="Remote OK", comp=comp))
@@ -32,11 +36,11 @@ def remoteok(g=get):
 
 def jobicy(g=get):
     out, seen = [], set()
-    for tag in ("recruiter", "sourcer", "talent"):
-        try: d = g(f"https://jobicy.com/api/v2/remote-jobs?count=50&geo=usa&tag={tag}")
+    for tag in words():
+        try: d = g("https://jobicy.com/api/v2/remote-jobs?" + urllib.parse.urlencode({"count": 50, "geo": "usa", "tag": tag}))
         except Exception: continue
         for j in d.get("jobs", []):
-            if j.get("url") in seen or not keep(j.get("jobTitle", "")): continue
+            if j.get("url") in seen or not keep(j.get("jobTitle", ""), str(j.get("jobType", "")), j.get("jobGeo", "")): continue
             seen.add(j.get("url"))
             out.append(dict(company=j.get("companyName", ""), title=j["jobTitle"], location=j.get("jobGeo", "Remote"), url=j.get("url", ""),
                             posted=j.get("pubDate", ""), board="Jobicy", comp=""))
@@ -46,11 +50,11 @@ def adzuna(g=get):
     i, k = os.environ.get("ADZUNA_APP_ID"), os.environ.get("ADZUNA_APP_KEY")
     if not (i and k): return []
     out = []
-    for q in ("technical sourcer", "talent sourcer", "technical recruiter"):
+    for q in words():
         d = g("https://api.adzuna.com/v1/api/jobs/us/search/1?" + urllib.parse.urlencode(
             {"app_id": i, "app_key": k, "what": q, "results_per_page": 50, "max_days_old": 7, "content-type": "application/json"}))
         for j in d.get("results", []):
-            if not keep(j.get("title", "")): continue
+            if not keep(j.get("title", ""), (j.get("location") or {}).get("display_name", "")): continue
             out.append(dict(company=(j.get("company") or {}).get("display_name", ""), title=re.sub(r"<[^>]+>", "", j["title"]),
                             location=(j.get("location") or {}).get("display_name", ""), url=j.get("redirect_url", ""), posted=j.get("created", ""),
                             board="Adzuna", comp=f"${int(j['salary_min']):,}+" if j.get("salary_min") else ""))
@@ -89,6 +93,8 @@ def run(g=get, fetchers=None, companies_file=None):
     try: cfg = json.loads((HERE / "data" / "config.json").read_text(encoding="utf-8-sig")).get("boards", {})
     except Exception: pass
     if cfg.get("enabled") is False: return []
+    if not _m():
+        print("No search is set up yet - open Jobby, click Search settings, choose the job titles you want."); return []
     if fetchers is None:
         sys.path.insert(0, str(SWEEP)); import sourcer_search as S; fetchers = {"gh": S.fetch_gh, "ab": S.fetch_ab, "lv": S.fetch_lv}
     leads = []

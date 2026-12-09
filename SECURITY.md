@@ -21,4 +21,4 @@ Each profile has its own folder. A PIN (stored as a salted PBKDF2 hash, with thr
 - Do not expose port 8765 to a network or run this on a shared server.
 
 ## Reporting a problem
-Please open a private security advisory on the repository, or email the maintainer, instead of a public issue.
+Please do not open a public issue for a security problem. On the repository's Security tab, choose **Report a vulnerability** to send it privately to the maintainer.

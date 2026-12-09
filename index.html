@@ -147,13 +147,19 @@ a{color:var(--ac);text-decoration:none;font-weight:500}a:hover{text-decoration:u
 .pfbox{background:var(--bg2,var(--panel,#1b2420));color:var(--tx,inherit);border:1px solid var(--bd);border-radius:14px;padding:18px;width:min(560px,94vw);max-height:88vh;overflow:auto;display:flex;flex-direction:column;gap:10px}
 .pfrow{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--bd);border-radius:10px;flex-wrap:wrap}.pfrow.act{border-color:#2f9e57}.pfrow b{flex:1;min-width:120px}
 .pfrow button{padding:3px 9px;font-size:12px}.pfbox .danger{color:#e5534b}.pfnote{font-size:12px;opacity:.75;line-height:1.4}
+
+.drawer{box-shadow:none}.drawer.on{box-shadow:var(--shl)}
+.mnav{display:none;margin-left:auto;max-width:48vw}.pfbox input{width:100%}
+@media(max-width:900px){.mnav{display:block}}
+.nav:focus-visible,.side-btn:focus-visible,.chip:focus-visible,button:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.welcome{max-width:560px;margin:34px auto;text-align:left;line-height:1.55}.welcome h3{margin:0 0 8px;font-size:18px}.welcome ol{padding-left:20px;margin:10px 0}.welcome li{margin:7px 0}
 </style></head><body>
 <aside><div class="logo"><img src="/icon.svg" alt="" style="width:26px;height:26px;vertical-align:middle;margin-right:8px;border-radius:6px">Jobby</div>
 <div id="nav"></div><div class="sp"></div>
-<button class="side-btn" id="profbtn" title="Switch or manage profiles">👤 Switch profile</button><button class="side-btn" id="theme">☾ Theme</button></aside>
-<div class="wrap"><div class="top"><h2 id="vt">Inbox</h2><span class="profchip" id="profchip" title="Click to switch or manage profiles"></span><div class="search"><input id="q" placeholder="Search…  ( / )"></div>
+<button class="side-btn" id="profbtn" title="Switch or manage profiles">👤 Switch profile</button><button class="side-btn" id="theme">☾ Theme</button><button class="side-btn" id="quitbtn" title="Stop Jobby and close it completely">⏻ Quit Jobby</button></aside>
+<div class="wrap"><div class="top"><h2 id="vt">Inbox</h2><select id="mnav" class="mnav" aria-label="Go to"></select><span class="profchip" id="profchip" title="Click to switch or manage profiles"></span><div class="search"><input id="q" placeholder="Search…  ( / )"></div>
 <span id="chips"></span><select id="sort"><option value="touch">Last touch</option><option value="seen">First seen</option><option value="score">AI score</option><option value="company">Company</option><option value="tier">Tier</option></select><span id="msg" style="color:var(--mu);font-size:13px"></span></div>
-<div class="toolbar" id="toolbar"><button class="p" id="sweep">⟳ Run sweep</button><button id="addbtn">+ Add a job</button><button id="score" title="Gives every open role that has no score yet a fit rating from 0 to 100, based on your profile. The rating shows as the ring on each row. Runs on your computer.">★ Rate job fit (0–100)</button><button id="imp">Import latest results</button><button id="aichip" title="How Jobby connects to an AI. Click to set up or change it."></button><div class="sub" id="lastsweep"></div></div><div class="stats" id="stats"></div><div id="pols"></div><div class="scroll" id="main"></div></div>
+<div class="toolbar" id="toolbar"><button class="p" id="sweep">⟳ Run sweep</button><button id="srchbtn" title="Choose which job titles Jobby looks for, and whether you want full-time, part-time or contract work.">⚙ Search settings</button><button id="addbtn">+ Add a job</button><button id="score" title="Gives every open role that has no score yet a fit rating from 0 to 100, based on your profile. The rating shows as the ring on each row. Runs on your computer.">★ Rate job fit (0–100)</button><button id="imp">Import latest results</button><button id="aichip" title="How Jobby connects to an AI. Click to set up or change it."></button><div class="sub" id="lastsweep"></div></div><div class="stats" id="stats"></div><div id="pols"></div><div class="scroll" id="main"></div></div>
 <div class="mv" id="mv"><div class="mvbox"><div class="mvhead"><div><h3>Match view</h3><div class="sub" id="mvt"></div></div><div class="legend" id="mvleg"></div><button id="mvx" onclick="mvClose()">✕</button></div><div class="mvbody"><div class="mvjd" id="mvjd"></div><div class="mvside" id="mvside"></div></div></div></div>
 <div class="pfov" id="pfov"></div><div class="scrim" id="scrim"></div><div class="drawer" id="drawer"></div><div class="toast" id="toast"></div>
 <div class="drawer" id="adddr" style="gap:10px"><h3>Add a job</h3><div class="lbl">Paste a job link, several links (one per line), or the whole posting text</div><textarea id="a_in" placeholder="https://jobs.lever.co/…   or paste the posting here" style="min-height:120px"></textarea><label style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--mu)"><input type="checkbox" id="a_ai" checked style="width:auto">Let my AI fill in blanks (only if something is missing)</label><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="p" id="a_read">Read it</button><button id="a_hand">Enter by hand</button><button id="a_x">Cancel</button></div><div id="a_prev" style="display:flex;flex-direction:column;gap:10px"></div></div>
@@ -190,9 +196,9 @@ function filtered(){const q=$('q').value.toLowerCase(),so=$('sort').value;
  const tiers=['A','B','C'].filter(t=>filt[t]);if(tiers.length)L=L.filter(r=>tiers.includes(r.tier));
  L.sort((a,b)=>so=='touch'?(b.last_touch||b.first_seen||'').localeCompare(a.last_touch||a.first_seen||''):so=='company'?a.company.localeCompare(b.company):so=='tier'?(a.tier||'Z').localeCompare(b.tier||'Z'):so=='score'?(b.score??-1)-(a.score??-1):(b.first_seen||'').localeCompare(a.first_seen||'')||a.company.localeCompare(b.company));return L}
 function render(){
- $('nav').innerHTML=Object.entries(VIEWS).map(([k,v])=>`<div class="nav ${k==view?'on':''}" data-v="${k}"><span>${ICONS[k]||''}${v[0]}</span><b>${D.roles.filter(v[1]).length}</b></div>`).join('')+'<hr style="border:0;border-top:1px solid var(--bd);width:100%">'+
-  Object.entries(SPECIAL).map(([k,v])=>`<div class="nav ${k==view?'on':''}" data-v="${k}"><span>${ICONS[k]||''}${v}</span>${k=='mail'&&D.mail.length?`<b>${D.mail.length}</b>`:''}</div>`).join('');
- $('vt').textContent=VIEWS[view]?VIEWS[view][0]:SPECIAL[view];$('vt').title='';
+ $('nav').innerHTML=Object.entries(VIEWS).map(([k,v])=>`<div class="nav ${k==view?'on':''}" data-v="${k}" tabindex="0" role="button"><span>${ICONS[k]||''}${v[0]}</span><b>${D.roles.filter(v[1]).length}</b></div>`).join('')+'<hr style="border:0;border-top:1px solid var(--bd);width:100%">'+
+  Object.entries(SPECIAL).map(([k,v])=>`<div class="nav ${k==view?'on':''}" data-v="${k}" tabindex="0" role="button"><span>${ICONS[k]||''}${v}</span>${k=='mail'&&D.mail.length?`<b>${D.mail.length}</b>`:''}</div>`).join('');
+ $('vt').textContent=VIEWS[view]?VIEWS[view][0]:SPECIAL[view];$('vt').title='';{const mn=$('mnav');mn.innerHTML=Object.entries(VIEWS).map(([k,v])=>`<option value="${k}" ${k==view?'selected':''}>${v[0]}</option>`).join('')+Object.entries(SPECIAL).map(([k,v])=>`<option value="${k}" ${k==view?'selected':''}>${v}</option>`).join('');mn.onchange=()=>{view=mn.value;render()}}
  $('lastsweep').innerHTML=(D.last_sweep?'Last sweep: '+D.last_sweep+(D.cfg&&D.cfg.auto_sweep?' · auto '+D.cfg.sweep_time:''):'No sweep yet')+'<br>'+(D.last_mail_scan?'Email scanned: '+D.last_mail_scan.replace('T',' '):D.imap?'Email not scanned yet':'Email not set up');
  const special=!VIEWS[view];
  $('chips').style.display=$('sort').style.display=$('stats').style.display=special?'none':'';
@@ -204,7 +210,7 @@ function render(){
  const L=filtered();
  if(view=='pipeline'){const sts=D.statuses.filter(s=>s!='not_applied');
   $('main').innerHTML=`<div class="board">${sts.map(s=>`<div class="col" data-s="${s}"><h4>${lbl(s)}<span>${L.filter(r=>r.app_status==s).length}</span></h4>${L.filter(r=>r.app_status==s).map(r=>`<div class="kc" draggable="true" data-id="${esc(r.id)}"><div class="ti">${esc(r.title)}</div><div class="sub">${esc(r.company)} <span class="tier t${r.tier}">${r.tier}</span>${r.followup?`<span class="pill ${due(r)?'w':''}">↻ ${r.followup}</span>`:''}</div></div>`).join('')}</div>`).join('')}</div>`;return}
- $('main').innerHTML=L.map(row).join('')||'<div class="empty">Nothing here yet.</div>'}
+ $('main').innerHTML=L.map(row).join('')||(D.roles.length?'<div class="empty">Nothing matches here. Try clearing the search or the filters above.</div>':`<div class="card welcome"><h3>Welcome to Jobby</h3><div class="sub">Three steps get you going. Everything stays on this computer.</div><ol><li><b>Add your experience.</b> Open <a href="#" data-v="kb">Knowledge</a> and paste your resume. Jobby only ever words things from facts you gave it.</li><li><b>Find jobs.</b> Click <b>⚙ Search settings</b> and choose the job titles you want, add companies on the <a href="#" data-v="companies">Companies</a> page, then click <b>Run sweep</b>. Or click <b>+ Add a job</b> and paste any link or posting.</li><li><b>Optional: connect an AI</b> with the <b>AI … Set up</b> button. Most features work without one.</li></ol></div>`)}
 function polOf(r){return D.policies.find(p=>String(r.company||'').toLowerCase().includes(p.company.toLowerCase()))}
 function polText(p){return `${esc(p.company)} limits you to ${p.max_apps} applications per ${p.window_months} months. You have used ${p.used}.`}
 function factsLine(r){const f=r.facts||{},b=[];
@@ -238,9 +244,9 @@ function renderStats(){
  <div class="card"><h4>Where roles came from</h4><div class="bars">${Object.entries(src).map(([k,v])=>`<div class="bar"><span>${esc(k)}</span><i style="width:${100*v/sm}%"></i><b>${v}</b></div>`).join('')}</div></div></div>`}
 function renderCompanies(){
  const m={};D.roles.forEach(r=>{(m[r.company]=m[r.company]||[]).push(r)});const q=$('q').value.toLowerCase();
- $('main').innerHTML=`<div class="card" style="margin-bottom:10px"><h4>Company names</h4><div class="sub">Names come from each company's job-board address, so some arrive in lowercase. This checks every company against the name its own job board shows and fixes spelling and capitalization. Names that differ in substance are listed for you to decide.</div><button id="nm_go" style="margin-top:6px">Check company names against their job boards</button> <span class="sub" id="nm_msg"></span><div class="sub" id="nm_out"></div></div>`+Object.entries(m).filter(([c])=>!q||c.toLowerCase().includes(q)).sort((a,b)=>b[1].length-a[1].length).map(([c,rs])=>{
+ $('main').innerHTML=`<div class="card" id="watchbox" style="margin-bottom:10px"><h4>Companies Jobby watches</h4><div class="sub">Loading…</div></div>`+`<div class="card" style="margin-bottom:10px"><h4>Company names</h4><div class="sub">Names come from each company's job-board address, so some arrive in lowercase. This checks every company against the name its own job board shows and fixes spelling and capitalization. Names that differ in substance are listed for you to decide.</div><button id="nm_go" style="margin-top:6px">Check company names against their job boards</button> <span class="sub" id="nm_msg"></span><div class="sub" id="nm_out"></div></div>`+Object.entries(m).filter(([c])=>!q||c.toLowerCase().includes(q)).sort((a,b)=>b[1].length-a[1].length).map(([c,rs])=>{
   const op=rs.filter(r=>!r.archived&&!closed(r)&&r.app_status=='not_applied').length,ap=rs.filter(r=>r.app_status!='not_applied').length,pol=D.policies.find(p=>c.toLowerCase().includes(p.company.toLowerCase()));
-  return `<div class="row" data-co="${esc(c)}" style="grid-template-columns:40px 1fr auto"><div class="av" style="background:${col(c)}">${esc(c[0].toUpperCase())}</div><div><div class="ti">${esc(c)}</div><div class="sub"><span class="pill">${op} open</span><span class="pill ${ap?'g':''}">${ap} applied</span>${pol?`<span class="pill w">limit ${pol.max_apps}/${pol.window_months}mo</span>`:''}${D.company_notes[c]&&D.company_notes[c].notes?'<span class="pill i">notes</span>':''}</div></div><div class="comp">${rs.length} total</div></div>`}).join('')||'<div class="empty">No companies.</div>'}
+  return `<div class="row" data-co="${esc(c)}" style="grid-template-columns:40px 1fr auto"><div class="av" style="background:${col(c)}">${esc(c[0].toUpperCase())}</div><div><div class="ti">${esc(c)}</div><div class="sub"><span class="pill">${op} open</span><span class="pill ${ap?'g':''}">${ap} applied</span>${pol?`<span class="pill w">limit ${pol.max_apps}/${pol.window_months}mo</span>`:''}${D.company_notes[c]&&D.company_notes[c].notes?'<span class="pill i">notes</span>':''}</div></div><div class="comp">${rs.length} total</div></div>`}).join('')||'<div class="empty">No companies yet.</div>';watchLoad()}
 function showCompany(c){openCo=c;open_=null;const rs=D.roles.filter(r=>r.company==c),n=D.company_notes[c]||{},p=D.policies.find(x=>c.toLowerCase().includes(x.company.toLowerCase()))||{};
  $('drawer').innerHTML=`<div style="display:flex;justify-content:space-between"><h3>${esc(c)}</h3><button id="dx">✕</button></div>
  <div><div class="lbl">Application limit (leave blank if none)</div><div class="grid2"><input id="pm" type="number" placeholder="max applications" value="${p.max_apps||''}"><input id="pw" type="number" placeholder="per N months" value="${p.window_months||''}"></div></div>
@@ -339,19 +345,20 @@ async function pollAI(id){const s=await (await fetch('/api/ai/status')).json();$
 async function poll(){const s=await (await fetch('/api/sweep/status')).json();$('msg').textContent=s.msg;if(s.running)setTimeout(poll,3000);else{$('sweep').disabled=false;$('sweep').textContent='⟳ Run sweep';load()}}
 document.addEventListener('click',e=>{
  const mh=e.target.closest('[data-mh]');if(mh){post('/api/mail/handle',{id:+mh.dataset.mh,accept:!!mh.dataset.acc}).then(load);return}
- const n=e.target.closest('[data-v]');if(n){view=n.dataset.v;render();return}
+ const n=e.target.closest('[data-v]');if(n){e.preventDefault();view=n.dataset.v;render();return}
  const c=e.target.closest('[data-c]');if(c){filt[c.dataset.c]^=1;render();return}
  const co=e.target.closest('[data-co]');if(co){showCompany(co.dataset.co);return}
  if(e.target.closest('[data-st]')||e.target.closest('.drawer'))return;
  const r=e.target.closest('.row,.kc');if(r&&r.dataset.id)showDrawer(r.dataset.id)});
 document.addEventListener('change',e=>{if(e.target.dataset.st)upd(e.target.dataset.st,{app_status:e.target.value})});
 $('q').oninput=render;$('sort').onchange=render;$('scrim').onclick=closeD;
-document.addEventListener('keydown',e=>{if(e.key=='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('q').focus()}if(e.key=='Escape')closeD()});
+document.addEventListener('keydown',e=>{if(e.key=='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('q').focus()}if(e.key=='Escape'){closeD();const o=$('pfov');if(o&&o.classList.contains('on')){const x=o.querySelector('[id$=_x]');if(x)x.click()}}if((e.key=='Enter'||e.key==' ')&&e.target.classList&&e.target.classList.contains('nav')){e.preventDefault();e.target.click()}});
 document.addEventListener('dragstart',e=>{const k=e.target.closest('.kc');if(k)e.dataTransfer.setData('id',k.dataset.id)});
 document.addEventListener('dragover',e=>{const c=e.target.closest('.col');if(c){e.preventDefault();c.classList.add('over')}});
 document.addEventListener('dragleave',e=>{const c=e.target.closest('.col');if(c)c.classList.remove('over')});
 document.addEventListener('drop',e=>{const c=e.target.closest('.col');if(c){e.preventDefault();upd(e.dataTransfer.getData('id'),{app_status:c.dataset.s})}});
-$('sweep').onclick=async()=>{$('sweep').disabled=true;$('sweep').textContent='Sweeping…';await post('/api/sweep');poll()};
+$('sweep').onclick=async()=>{$('sweep').disabled=true;$('sweep').textContent='Sweeping…';const r=await post('/api/sweep');if(r&&r.need=='search'){$('sweep').disabled=false;$('sweep').textContent='⟳ Run sweep';toast('Choose the jobs you want first');searchOpen(true);return}poll()};
+$('srchbtn').onclick=()=>searchOpen(false);
 $('score').onclick=async()=>{const r=await post('/api/score');toast(r.ok?'Rating roles that have no fit score yet (shows as the ring on each row)…':'The AI is busy with another job');pollAI()};
 $('imp').onclick=async()=>{const r=await post('/api/import');toast(r.msg);load()};
 let AP=[];
@@ -420,7 +427,7 @@ function mvRender(){const d=MV.data;
  mvSide()}
 function mvSide(){const d=MV.data,side=$('mvside');
  if(MV.sel==null){const weak=MV.segs.map((s,k)=>[s,k]).filter(([s])=>s.level=='gap'||s.level=='partial').sort((a,b)=>(a[0].level=='gap'?0:1)-(b[0].level=='gap'?0:1));
-  side.innerHTML=`<div><h3 style="margin:0 0 4px;font-size:16px">${d.total?`${d.total-(d.counts.gap||0)-(d.counts.partial||0)} of ${d.total} requirement lines are well covered`:'No requirement lines found'}</h3><div class="sub">Click any coloured line in the posting to see your evidence, add your own experience, and get help phrasing it. Matching is by words, so a line can be strong in reality but look weak here if you describe it differently.</div></div>
+  side.innerHTML=`${d.kb_empty?'<div class="flagbox">Your experience database is empty, so every line shows as “not found”. Add your resume on the <a href="#" data-v="kb" onclick="mvClose()">Knowledge</a> page first, then reopen this.</div>':''}<div><h3 style="margin:0 0 4px;font-size:16px">${d.total?`${d.total-(d.counts.gap||0)-(d.counts.partial||0)} of ${d.total} requirement lines are well covered`:'No requirement lines found'}</h3><div class="sub">Click any coloured line in the posting to see your evidence, add your own experience, and get help phrasing it. Matching is by words, so a line can be strong in reality but look weak here if you describe it differently.</div></div>
    ${weak.length?`<div><div class="lbl">Worth shoring up (${weak.length})</div>${weak.map(([s,k])=>`<button class="todo" data-k="${k}"><span class="lvdot" style="background:${LV[s.level][1]}"></span>${esc(s.text.length>110?s.text.slice(0,108)+'…':s.text)}${s.missing_specific&&s.missing_specific.length?`<div class="sub" style="margin-top:3px">Not in your experience: ${esc(s.missing_specific.join(', '))}</div>`:''}</button>`).join('')}</div>`:''}`;
   side.querySelectorAll('.todo').forEach(b=>b.onclick=()=>mvSelect(+b.dataset.k));return}
  const s=MV.segs[MV.sel],lv=LV[s.level];
@@ -479,23 +486,30 @@ function profManage(msg){const ov=$('pfov');ov.classList.add('on');
  <div class="pfnote">Each profile has its own jobs, experience database, settings, resumes and cover letters, stored in its own folder. Nothing is shared or learned between profiles.</div>
  ${PF.profiles.map(p=>`<div class="pfrow ${p.active?'act':''}"><b>${esc(p.name)}${p.active?' (in use)':''}${p.pin?' 🔒':''}</b>
   ${p.active?'':`<button data-sw="${p.id}">Switch</button>`}<button data-rn="${p.id}">Rename</button><button data-pin="${p.id}">${p.pin?'Change/remove PIN':'Set PIN'}</button>${p.pin&&p.active?`<button data-lk="${p.id}">Lock now</button>`:''}
-  ${p.legacy?'':`<button class="danger" data-del="${p.id}">Delete…</button>`}</div>`).join('')}
+  ${p.legacy?(p.active?`<button class="danger" data-erase="${p.id}">Erase all data…</button>`:''):`<button class="danger" data-del="${p.id}">Delete…</button>`}</div>`).join('')}
  <div class="lbl">New profile</div><div style="display:flex;gap:6px"><input id="pf_n" placeholder="Name (e.g. Sam)" style="flex:1"><input id="pf_np" type="password" placeholder="PIN (optional)" style="width:130px"><button class="p" id="pf_c">Create</button></div>
  <div class="sub" id="pf_m">${esc(msg||'')}</div>
- <div class="pfnote"><b>How safe is this?</b> Profiles keep people's data apart inside the app, and a PIN stops the app from opening a profile. Files are <b>not encrypted</b> on disk, so someone with access to this Windows account can still read them. For real privacy between people, use separate Windows accounts or turn on BitLocker. Deleting a profile overwrites its files with zeros and removes them, but cannot reach copies in backups, OneDrive/Dropbox sync, or SSD wear-levelling. The original profile uses your existing project folders and can't be deleted from the app.</div></div>`;
+ <div class="pfnote"><b>How safe is this?</b> Profiles keep people's data apart inside the app, and a PIN stops the app from opening a profile. Files are <b>not encrypted</b> on disk, so someone with access to this Windows account can still read them. For real privacy between people, use separate Windows accounts or turn on BitLocker. Deleting a profile overwrites its files with zeros and removes them, but cannot reach copies in backups, OneDrive/Dropbox sync, or SSD wear-levelling. The original (main) profile can't be deleted, but <b>Erase all data…</b> wipes everything Jobby stored in it.</div></div>`;
  const m=t=>$('pf_m').textContent=t;
  $('pf_x').onclick=()=>ov.classList.remove('on');
  $('pf_c').onclick=async()=>{const r=await pp('/api/profiles/create',{name:$('pf_n').value,pin:$('pf_np').value});await profLoad();profManage(r.msg||(r.ok?'Created. Click Switch to use it.':'Could not create.'))};
- ov.querySelectorAll('[data-sw]').forEach(b=>b.onclick=async()=>{const p=PF.profiles.find(x=>x.id==b.dataset.sw);let pin='';if(p.pin){pin=prompt('PIN for '+p.name)||'';if(!pin)return}
+ ov.querySelectorAll('[data-sw]').forEach(b=>b.onclick=async()=>{const p=PF.profiles.find(x=>x.id==b.dataset.sw);let pin='';if(p.pin){pin=await ask('PIN for '+p.name,{secret:true,ok:'Unlock'})||'';if(!pin)return}
   const r=await pp('/api/profiles/switch',{id:p.id,pin});if(!r.ok)return m(r.msg);await profLoad();ov.classList.remove('on');open_=null;await load();toast('Switched to '+p.name);aiChip().then(s=>{if(s&&s.needs_setup)aiOpen(true)})});
- ov.querySelectorAll('[data-rn]').forEach(b=>b.onclick=async()=>{const p=PF.profiles.find(x=>x.id==b.dataset.rn),n=prompt('New name',p.name);if(!n)return;const r=await pp('/api/profiles/rename',{id:p.id,name:n});await profLoad();profManage(r.ok?'Renamed.':'Could not rename (name taken or too short).')});
- ov.querySelectorAll('[data-pin]').forEach(b=>b.onclick=async()=>{const p=PF.profiles.find(x=>x.id==b.dataset.pin);let cur='';if(p.pin){cur=prompt('Current PIN')||'';if(!cur)return}
-  const n=prompt(p.pin?'New PIN (leave empty to remove the PIN)':'Choose a PIN or passphrase (4+ characters)',''); if(n===null)return;const r=await pp('/api/profiles/pin',{id:p.id,pin:n,current:cur});await profLoad();profManage(r.msg)});
+ ov.querySelectorAll('[data-rn]').forEach(b=>b.onclick=async()=>{const p=PF.profiles.find(x=>x.id==b.dataset.rn),n=await ask('New name for this profile',{def:p.name,ok:'Rename'});if(!n)return;const r=await pp('/api/profiles/rename',{id:p.id,name:n});await profLoad();profManage(r.ok?'Renamed.':'Could not rename (name taken or too short).')});
+ ov.querySelectorAll('[data-pin]').forEach(b=>b.onclick=async()=>{const p=PF.profiles.find(x=>x.id==b.dataset.pin);let cur='';if(p.pin){cur=await ask('Current PIN',{secret:true})||'';if(!cur)return}
+  const n=await ask(p.pin?'New PIN. Leave empty to remove the PIN.':'Choose a PIN or passphrase (4 or more characters). If you forget it there is no recovery, so keep it somewhere safe.',{secret:true,ok:'Save'}); if(n===null)return;const r=await pp('/api/profiles/pin',{id:p.id,pin:n,current:cur});await profLoad();profManage(r.msg)});
  ov.querySelectorAll('[data-lk]').forEach(b=>b.onclick=async()=>{await pp('/api/profiles/lock',{id:b.dataset.lk});location.reload()});
  ov.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{const p=PF.profiles.find(x=>x.id==b.dataset.del);
-  const n=prompt('PERMANENT. This deletes every job, note, resume and knowledge-base entry in the profile "'+p.name+'" and cannot be undone. Other profiles are not touched.\n\nType the profile name to confirm:');if(n===null)return;
-  let pin='';if(p.pin){pin=prompt('PIN for '+p.name)||'';if(!pin)return}
-  const r=await pp('/api/profiles/delete',{id:p.id,confirm:n,pin});await profLoad();profManage(r.ok?'Deleted "'+p.name+'" and all of its data.':r.msg)})}
+  const n=await ask('PERMANENT. This deletes every job, note, resume and knowledge-base entry in the profile "'+p.name+'" and cannot be undone. Other profiles are not touched.\n\nType the profile name to confirm:',{ok:'Delete forever',danger:true});if(n===null)return;
+  let pin='';if(p.pin){pin=await ask('PIN for '+p.name,{secret:true,ok:'Delete forever',danger:true})||'';if(!pin)return}
+  const r=await pp('/api/profiles/delete',{id:p.id,confirm:n,pin});await profLoad();profManage(r.ok?'Deleted "'+p.name+'" and all of its data.':r.msg)})
+ov.querySelectorAll('[data-erase]').forEach(b=>b.onclick=async()=>{const p=PF.profiles.find(x=>x.id==b.dataset.erase);
+  const t=await ask('PERMANENT. This erases everything Jobby has stored in "'+p.name+'": your jobs, notes, experience database, email and AI settings, search settings, company list and sweep results. Files you put on this computer yourself (such as your own resume files) are not touched. Other profiles are not touched. It cannot be undone, and Jobby will stop when it finishes.\n\nType ERASE to confirm:',{ok:'Erase everything',danger:true});if(t===null)return;
+  let pin='';if(p.pin){pin=await ask('PIN for '+p.name,{secret:true,ok:'Erase everything',danger:true})||'';if(!pin)return}
+  const r=await post('/api/erase',{confirm:t,pin});if(!r.ok)return profManage(r.msg);
+  document.body.innerHTML='<div style="margin:20vh auto;text-align:center;font:16px system-ui;max-width:520px"><h2>Everything has been erased</h2><p>Jobby has stopped. To start fresh, open Jobby again. Files are overwritten before they are deleted, but copies kept by backups or cloud sync cannot be reached.</p></div>'});
+}
+$('quitbtn').onclick=async()=>{if(!confirm('Quit Jobby? It stops running until you open it again. Your data is saved.'))return;const r=await post('/api/quit');if(r.ok){document.body.innerHTML='<div style="margin:20vh auto;text-align:center;font:16px system-ui"><h2>Jobby has stopped</h2><p>You can close this window. Open Jobby again from its shortcut or by running python app.py.</p></div>'}else toast(r.msg||'Could not quit')};
 $('profbtn').onclick=()=>profOpen(false);$('profchip').onclick=()=>profOpen(false);
 profLoad().then(p=>{const a=p.profiles.find(x=>x.active);if(a&&!a.unlocked)profOpen(true)});
 
@@ -516,7 +530,7 @@ async function aiOpen(first){const s=SU&&!first?SU:await aiChip();if(!s)return;c
   ${opts.map(o=>`<div class="aiopt ${st.mode==o[0]?'sel':''}" data-m="${o[0]}"><input type="radio" ${st.mode==o[0]?'checked':''}><div><b>${o[1]}</b><div class="sub">${o[2]}</div></div></div>`).join('')}
   ${st.mode!='manual'?`<div class="lbl">Model name</div><input id="su_model" list="su_dl" value="${esc(st.model)}" placeholder="${st.mode=='anthropic'?'a Claude model name from your Anthropic account':st.mode=='openai'&&!d?'the model name your service lists':'e.g. '+(t.models[0]||'qwen2.5:7b')}"><datalist id="su_dl">${mods.map(m=>`<option value="${esc(m)}">`).join('')}</datalist>`:''}
   ${st.mode=='ollama'||(st.mode=='openai')?`<div class="lbl">Server address</div><input id="su_url" value="${esc(st.url||(st.mode=='ollama'?'http://localhost:11434':'http://localhost:1234/v1'))}">`:''}
-  ${st.mode=='anthropic'||(st.mode=='openai'&&cloud)?`<div class="lbl">Name of the environment variable that holds your key</div><input id="su_env" value="${esc(st.env||'JT_API_KEY')}"><div class="pfnote">Jobby never asks for or stores the key itself. Set a Windows environment variable with that name to your key, then restart Jobby.</div>`:''}
+  ${st.mode=='anthropic'||(st.mode=='openai'&&cloud)?`<div class="lbl">Name of the environment variable that holds your key</div><input id="su_env" value="${esc(st.env||'JT_API_KEY')}"><div class="pfnote">Jobby never asks for or stores the key itself. Set an environment variable with that name to your key (on Windows, in PowerShell: setx NAME "your-key"), then quit and reopen Jobby.</div>`:''}
   ${local&&st.mode=='ollama'?`<div class="lbl">What kind of computer is this?${s.ram_gb?` <span class="pfnote">(detected about ${s.ram_gb} GB of memory)</span>`:''}</div><select id="su_tier">${(s.suggest.tiers||[]).map(x=>`<option value="${x.id}" ${x.id==st.tier?'selected':''}>${esc(x.label)}</option>`).join('')}</select>
    <div class="pfnote"><b>Suggested:</b> ${t.models.map(esc).join(' or ')}. ${esc(t.tradeoff)} These are suggestions only; any model you have works. To install one, run: <code>ollama pull ${esc(t.models[0]||'')}</code></div>`:''}
   ${st.mode=='ollama'&&s.suggest.embedding?`<div class="pfnote"><b>Optional:</b> <code>ollama pull ${esc(s.suggest.embedding)}</code>. ${esc(s.suggest.embedding_note||'')}</div>`:''}
@@ -533,6 +547,13 @@ async function aiOpen(first){const s=SU&&!first?SU:await aiChip();if(!s)return;c
   $('su_save').onclick=async()=>{const c=conf();if(c.mode!='manual'&&!c.model){st.res={grade:'fail',msg:'Enter or pick a model name first.'};draw();return}await post('/api/config',{ai:c,setup_done:true});ov.classList.remove('on');toast('AI settings saved');await aiChip();load()}}
  draw()}
 
+
+// ---------------- in-app question box (replaces browser prompt boxes; hides PINs) ----------------
+function ask(msg,o){o=o||{};return new Promise(res=>{const d=document.createElement('div');d.className='pfov on';d.style.zIndex=120;
+ d.innerHTML=`<div class="pfbox" role="dialog" aria-modal="true" style="max-width:460px"><div style="white-space:pre-wrap;line-height:1.5">${esc(msg)}</div><input id="ask_i" type="${o.secret?'password':'text'}" autocomplete="off" value="${esc(o.def||'')}" ${o.secret?'inputmode="text"':''} ${o.noinput?'style="display:none"':''}><div style="display:flex;gap:8px;justify-content:flex-end"><button id="ask_c">Cancel</button><button class="${o.danger?'danger':'p'}" id="ask_o">${esc(o.ok||'OK')}</button></div></div>`;
+ document.body.appendChild(d);const i=d.querySelector('#ask_i');if(o.noinput){i.value='yes';d.querySelector('#ask_o').focus()}else{i.focus();i.select()}
+ const done=v=>{d.remove();res(v)};d.querySelector('#ask_c').onclick=()=>done(null);d.querySelector('#ask_o').onclick=()=>done(i.value);
+ i.onkeydown=e=>{e.stopPropagation();if(e.key=='Enter')done(i.value);if(e.key=='Escape')done(null)}})}
 // ---------------- Email setup ----------------
 async function emailOpen(){const s=await (await fetch('/api/mail/setup')).json();const ov=$('pfov');ov.classList.add('on');
  const st={pid:(s.presets.find(p=>p.host==s.host)||{}).id||(s.configured?'other':'gmail'),host:s.host,user:s.user,env:s.password_env,res:null};
@@ -545,7 +566,7 @@ async function emailOpen(){const s=await (await fetch('/api/mail/setup')).json()
   <div class="lbl">Mail server (IMAP)</div><input id="em_h" value="${esc(st.pid=='other'||!p.host?st.host:p.host)}" ${p.host&&st.pid!='other'?'readonly':''} placeholder="imap.yourprovider.com">
   <div class="lbl">Your email address</div><input id="em_u" value="${esc(st.user)}" placeholder="your full email address">
   <div class="lbl">Name of the Windows variable that will hold your app password</div><input id="em_e" value="${esc(st.env)}">
-  <div class="pfnote"><b>One-time step:</b> open PowerShell and run:<br><code>setx ${esc(st.env||'JT_MAIL_PASSWORD')} "your-app-password"</code><br>Then fully close Jobby (end pythonw.exe in Task Manager) and open it again. ${s.configured?(s.env_set?'<b>The variable is set.</b>':'<b>I cannot see that variable yet.</b>')+(s.legacy_password_in_file?' A password is still stored in config.json from the old setup; once the variable works, delete that line.':''):''}</div>
+  <div class="pfnote"><b>One-time step:</b> ${s.platform=='win32'?'open PowerShell and run:<br><code>setx '+esc(st.env||'JT_MAIL_PASSWORD')+' "your-app-password"</code><br>Then use Quit Jobby (bottom of the sidebar) and open Jobby again.':'add this line to your shell profile (for example ~/.zshrc or ~/.bashrc):<br><code>export '+esc(st.env||'JT_MAIL_PASSWORD')+'="your-app-password"</code><br>Then open a new terminal, quit Jobby and start it from that terminal.'} ${s.configured?(s.env_set?'<b>The variable is set.</b>':'<b>I cannot see that variable yet.</b>')+(s.legacy_password_in_file?' A password is still stored in config.json from the old setup; once the variable works, delete that line.':''):''}</div>
   ${st.res?`<div class="aires ${st.res.ok?'good':'bad'}">${esc(st.res.msg)}</div>`:''}
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="p" id="em_s">Save</button><button id="em_t">Save and test connection</button>${s.configured?'<button id="em_r">Remove email</button>':''}</div></div>`;
   const read=()=>{st.pid=$('em_p').value;st.host=$('em_h').value.trim();st.user=$('em_u').value.trim();st.env=$('em_e').value.trim()};
@@ -556,6 +577,56 @@ async function emailOpen(){const s=await (await fetch('/api/mail/setup')).json()
   $('em_t').onclick=async()=>{const r=await save();if(!r.ok){st.res=r;draw();return}$('em_t').textContent='Testing…';st.res=await post('/api/mail/test',{});draw()};
   if($('em_r'))$('em_r').onclick=async()=>{if(!confirm('Remove the email connection? Matched email history stays.'))return;await post('/api/mail/setup',{remove:true});ov.classList.remove('on');toast('Email removed');load()}}
  draw()}
+
+// ---------------- Search settings ----------------
+async function searchOpen(first){const s=await (await fetch('/api/search/setup')).json();const ov=$('pfov');ov.classList.add('on');
+ const p=s.prefs||{include:[],exclude:[],work_type:'any',include_unspecified:false,remote_only:false};
+ const st={inc:p.include.join('\n'),exc:p.exclude.join('\n'),wt:p.work_type,uns:p.include_unspecified,rem:p.remote_only,msg:''};
+ const lines=t=>t.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean);
+ function draw(){
+  ov.innerHTML=`<div class="pfbox" role="dialog" aria-modal="true"><div style="display:flex;align-items:center"><h3 style="margin:0;flex:1">${first?'What jobs should Jobby look for?':'Search settings'}</h3><button id="ss_x">✕</button></div>
+  <div class="pfnote">Jobby reads job titles on company career pages and job boards. A role is kept when its title contains one of your words and none of your “leave out” words. Nothing leaves this computer.</div>
+  <div class="lbl">Quick start (fills the boxes below, you can edit)</div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap">${s.presets.map(x=>`<button data-pre="${x.id}" style="font-size:12px;padding:3px 9px">${esc(x.name)}</button>`).join('')}</div>
+  <div class="lbl">Job-title words to look for (one per line)</div><textarea id="ss_i" rows="5" placeholder="for example: barista&#10;line cook&#10;warehouse associate" style="width:100%">${esc(st.inc)}</textarea>
+  <div class="lbl">Leave out titles containing (one per line, optional)</div><textarea id="ss_e" rows="3" placeholder="for example: manager&#10;intern&#10;senior" style="width:100%">${esc(st.exc)}</textarea>
+  <div class="lbl">Type of work</div><select id="ss_w"><option value="any" ${st.wt=='any'?'selected':''}>Any</option><option value="full_time" ${st.wt=='full_time'?'selected':''}>Full-time (hide roles that say part-time or contract)</option><option value="part_time" ${st.wt=='part_time'?'selected':''}>Part-time, hourly, seasonal or gig</option><option value="contract" ${st.wt=='contract'?'selected':''}>Contract, temporary or freelance</option></select>
+  ${st.wt=='part_time'||st.wt=='contract'?`<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px"><input type="checkbox" id="ss_u" ${st.uns?'checked':''} style="margin-top:3px;width:16px;height:16px;flex:none;padding:0"> Also show roles that do not say either way (many listings do not state their type, so leaving this off can hide real openings)</label>`:''}
+  <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="ss_r" ${st.rem?'checked':''} style="width:16px;height:16px;flex:none;padding:0"> Remote roles only</label>
+  <div class="pfnote"><b>Good to know:</b> Jobby searches company career pages (Greenhouse, Lever, Ashby, Workday) and a few remote job boards. Those carry mostly salaried and professional roles. Hourly shifts and gig work are usually posted on sites Jobby does not search (Indeed, Craigslist, local boards, apps). Find them there, then click <b>+ Add a job</b> and paste the link to track them with everything else.</div>
+  ${s.sweeps?'':'<div class="aires warn">Sweeps only run for the main profile, so these settings are saved but will not be used from this profile.</div>'}
+  ${st.msg?`<div class="aires bad">${esc(st.msg)}</div>`:''}
+  <div style="display:flex;gap:8px"><button class="p" id="ss_s">Save</button><button id="ss_c">Cancel</button></div></div>`;
+  const read=()=>{st.inc=$('ss_i').value;st.exc=$('ss_e').value;st.wt=$('ss_w').value;st.uns=$('ss_u')?$('ss_u').checked:st.uns;st.rem=$('ss_r').checked};
+  $('ss_x').onclick=$('ss_c').onclick=()=>ov.classList.remove('on');
+  $('ss_w').onchange=()=>{read();draw()};
+  ov.querySelectorAll('[data-pre]').forEach(b=>b.onclick=()=>{read();const x=s.presets.find(y=>y.id==b.dataset.pre);st.inc=x.include.join('\n');st.exc=x.exclude.join('\n');draw()});
+  $('ss_s').onclick=async()=>{read();const r=await post('/api/search/setup',{include:lines(st.inc),exclude:lines(st.exc),work_type:st.wt,include_unspecified:st.uns,remote_only:st.rem});
+   if(!r.ok){st.msg=r.msg||'Could not save.';draw();return}ov.classList.remove('on');toast('Search saved');if(view=='companies')watchLoad()}}
+ draw()}
+// ---------------- Companies Jobby watches ----------------
+let WATCH=null,WADD='';
+async function watchLoad(){const box=$('watchbox');if(!box)return;WATCH=await (await fetch('/api/companies/watch')).json();watchDraw()}
+function watchDraw(){const box=$('watchbox');if(!box||!WATCH)return;const c=WATCH.companies,n=k=>c.filter(x=>x.status==k).length,lr=WATCH.last_run;
+ const lab={working:'working',notfound:'not found',unchecked:'not checked yet'};
+ box.innerHTML=`<h4>Companies Jobby watches (${c.length})</h4>
+ <div class="sub">Each sweep reads these companies' own career pages. ${c.length?`<b>${n('working')}</b> working, <b>${n('notfound')}</b> not found, <b>${n('unchecked')}</b> not checked yet.`:'You have not added any yet.'}${lr?` Last sweep: ${lr.matching} open roles matched your search.`:''}</div>
+ <div class="lbl" style="margin-top:8px">Add companies (names or career-page links, one per line)</div>
+ <textarea id="wa_t" rows="3" style="width:100%" placeholder="Stripe&#10;https://jobs.lever.co/palantir&#10;https://boards.greenhouse.io/airbnb&#10;https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite">${esc(WADD)}</textarea>
+ <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap"><button class="p" id="wa_go">Add and check</button><span class="sub" id="wa_msg"></span></div>
+ <div id="wa_out"></div>
+ <div class="sub" style="margin-top:6px">Not sure of a company's name on its job board? Open the company's careers page, click any job, and paste the address from your browser. Jobby reads the name from it, and understands Greenhouse, Lever, Ashby and Workday links. Companies with their own custom careers site (like Google) cannot be watched; use + Add a job for those.</div>
+ ${WATCH.suggest.length&&c.length<30?`<div class="lbl" style="margin-top:8px">Ideas to try (checked before they are added)</div><div style="display:flex;gap:6px;flex-wrap:wrap">${WATCH.suggest.slice(0,12).map(x=>`<button data-sg="${esc(x)}" style="font-size:12px;padding:3px 9px">+ ${esc(x)}</button>`).join('')}</div>`:''}
+ ${c.length?`<details style="margin-top:8px"><summary>Show the list (${c.length})</summary><div style="max-height:260px;overflow:auto;margin-top:6px">${c.map(x=>`<div class="pfrow" style="display:flex;gap:8px;align-items:center;padding:3px 0"><b style="flex:1">${esc(x.name||x.slug)}</b><span class="pill ${x.status=='working'?'g':x.status=='notfound'?'w':''}">${lab[x.status]}${x.status=='working'&&x.open!=null?' · '+x.open+' open':''}</span><button data-rm="${esc(x.slug)}" style="font-size:12px;padding:2px 8px" title="Stop watching ${esc(x.name||x.slug)}">Remove</button></div>`).join('')}</div>${n('notfound')?`<button id="wa_rmnf" style="margin-top:6px;font-size:12px">Remove all “not found”</button>`:''}</details>`:''}`;
+ $('wa_t').oninput=()=>{WADD=$('wa_t').value};
+ const go=async text=>{if(!text.trim())return;$('wa_go').disabled=true;const r=await post('/api/companies/add',{text});if(!r.ok){$('wa_msg').textContent=r.msg||'Could not start.';$('wa_go').disabled=false;return}
+  (async function w(){const s=await (await fetch('/api/companies/add/status')).json();$('wa_msg').textContent=s.msg;if(s.running)return setTimeout(w,1200);
+   WADD=s.results.filter(x=>!x.ok).map(x=>x.input).join('\n');const out=s.results.map(x=>`<div class="aires ${x.ok?'good':'warn'}" style="margin-top:4px"><b>${esc(x.input)}</b>: ${esc(x.msg)}</div>`).join('');
+   await watchLoad();const o=$('wa_out');if(o)o.innerHTML=out;const t=$('wa_t');if(t)t.value=WADD})()};
+ $('wa_go').onclick=()=>go($('wa_t').value);
+ box.querySelectorAll('[data-sg]').forEach(b=>b.onclick=()=>go(b.dataset.sg));
+ box.querySelectorAll('[data-rm]').forEach(b=>b.onclick=async()=>{const r=await post('/api/companies/remove',{slugs:[b.dataset.rm]});if(!r.ok)return toast(r.msg||'Could not remove');toast('Removed');watchLoad()});
+ if($('wa_rmnf'))$('wa_rmnf').onclick=async()=>{const sl=WATCH.companies.filter(x=>x.status=='notfound').map(x=>x.slug);if(!await ask('Stop watching '+sl.length+' companies whose careers page could not be found? You can add them again later.',{ok:'Remove',danger:true,noinput:true}))return;const r=await post('/api/companies/remove',{slugs:sl});if(!r.ok)return toast(r.msg||'Could not remove');toast('Removed '+r.removed);watchLoad()}}
 $('aichip').onclick=()=>aiOpen(false);
 aiChip().then(s=>{if(s&&s.needs_setup)aiOpen(true)});
 

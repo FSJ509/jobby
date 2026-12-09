@@ -5,7 +5,7 @@ A job-search tracker that runs entirely on your own computer. No account, no clo
 Built with Python's standard library only (no packages to install) and one HTML page.
 
 ## What it does
-- **Sweep** public job boards (Greenhouse, Ashby, Lever) for roles matching your keywords and list each company's own openings.
+- **Sweep** public job boards (Greenhouse, Ashby, Lever, Workday, plus Amazon and a few remote boards) for the job titles you choose, full-time, part-time or contract, and list each company's own openings.
 - **Track** every role through your pipeline: notes, follow-ups, interview dates, company pages, stats.
 - **Posting details**: city, remote/hybrid/days in office, pay range, read from the posting text.
 - **Email scan** (optional, read-only IMAP): matches replies to your applications. Set up from the Email tab; works with providers that offer app passwords (Gmail, Yahoo, iCloud, Fastmail, AOL, GMX). Outlook.com and Hotmail are not supported because Microsoft ended password sign-in for IMAP. Select several suggestions with checkboxes to apply or dismiss them in bulk.
@@ -14,11 +14,40 @@ Built with Python's standard library only (no packages to install) and one HTML 
 - **Resume and cover letter drafting** from your own facts, plus wording suggestions tuned for recruiters and applicant tracking systems. The AI is told never to invent anything, and numbers it adds are flagged.
 - **Profiles**: several people (or searches) on one computer, each with a separate folder, optional PIN, and permanent delete.
 
-## Quick start
-1. Install Python 3.9 or newer.
-2. Download this project and run `python app.py`. Your browser or an app window opens at `http://localhost:8765`.
-3. On first run, a screen helps you connect an AI (or choose manual copy and paste). Most features work with no AI at all.
-4. Put the companies you want to watch in `sourcer-search/companies.txt` and click **Run sweep**.
+## Install and start
+
+**1. Get Python 3.9 or newer** (free, from https://www.python.org/downloads/). On Windows, tick **Add python.exe to PATH** in the installer. Mac and most Linux systems already have `python3`.
+
+**2. Download Jobby.** On the GitHub page click **Code**, then **Download ZIP**, and unzip it somewhere you control, such as `Documents\Jobby`. Keep it out of OneDrive, Dropbox and other synced folders (see SECURITY.md).
+
+**3. Start it.**
+- **Windows:** double-click `start_jobby.bat`.
+- **Mac or Linux:** open a terminal in the folder and run `sh start_jobby.sh`.
+- Or, anywhere: `python app.py` (or `python3 app.py`).
+
+Jobby opens in its own window (or your browser) at `http://localhost:8765`. Nothing is sent anywhere when it starts, and it does not search the web until you ask.
+
+**4. First run, in this order:**
+1. **Connect an AI** (a screen appears by itself). Choose **No AI connected** to skip it; most features work without one. You can change this later with the **AI … Set up** button.
+2. **Knowledge** (left menu): paste your resume so the Match view and drafting have facts to work from.
+3. **⚙ Search settings:** type the job titles you want (or pick a quick start), and choose full-time, part-time or contract.
+4. **Companies** (left menu): paste company names or careers-page links and click **Add and check**. Jobby tells you right away whether it found each one.
+5. **Run sweep.** Or skip steps 3 to 5 and use **+ Add a job** to paste any link or posting.
+
+## Stopping, updating, backing up, removing
+- **Stop:** click **Quit Jobby** at the bottom of the left menu. Closing the window alone leaves Jobby running quietly in the background.
+- **Update:** quit Jobby, then copy the new files over the old ones. Your `data`, `profiles`, `tailored` and `resume` folders and `profiles.json` hold your information, so do not delete them.
+- **Back up:** quit Jobby and copy those same folders to a safe place.
+- **Delete one profile:** profile button, then **Delete…** next to that profile. It asks you to type the name (and the PIN if there is one).
+- **Erase the main profile's data but keep Jobby:** profile button, then **Erase all data…** next to the main profile. You type ERASE to confirm; Jobby overwrites and deletes what it stored (jobs, notes, experience, settings, company list, sweep results) and stops.
+- **Erase everything / uninstall:** quit Jobby, then delete the whole Jobby folder. Nothing is installed anywhere else. If you set the email or AI key variables, remove them too (Windows: Start menu, "Edit environment variables for your account"). Deleted files may still exist in backups or synced folders, so see SECURITY.md.
+
+## If something goes wrong
+- **"Python is not installed"** or nothing opens: install Python as above, then run the start file again.
+- **A different page or error appears at localhost:8765:** another program is using that port. Quit it, or quit and restart Jobby.
+- **The AI "Test connection" fails:** the message says what it could not reach. For Ollama, make sure it is running and you have downloaded a model (`ollama pull <model>`).
+- **Email test fails:** use an app password, not your normal one, and set the variable the Email tab names, then quit and reopen Jobby.
+- **You forgot a profile PIN:** there is no recovery. The data is deliberately locked. To get rid of that profile, quit Jobby, delete its folder inside `profiles/`, start Jobby again and use **Delete…** on it (the PIN is no longer asked once the folder is gone).
 
 ## Choosing an AI
 Pick how you want to connect on the first-run screen (button "AI: ... Set up" any time after):
@@ -29,13 +58,16 @@ Pick how you want to connect on the first-run screen (button "AI: ... Set up" an
 
 Jobby never asks for or stores an API key. You give it the name of an environment variable that holds the key. "Test connection" sends one tiny made-up request (none of your data) and tells you in plain words whether it works. "Compare two models" runs the same task on two models side by side.
 
-## Your keywords and region
-- The sweep's role keywords are near the top of `sourcer-search/sourcer_search.py` (`INCLUDE`, `EXCLUDE`). Edit them for the roles you want.
+## Your search and region
+- **What to look for** is set on the **⚙ Search settings** screen: job-title words to include, words to leave out, full-time / part-time / contract, and remote only. It applies to every part of the sweep.
+- **Part-time and gig work:** company career pages mostly list salaried roles, and many listings do not say whether they are part-time. Jobby can filter on what listings say, but hourly shifts and gig work are mostly posted on sites it does not search (Indeed, Craigslist, local boards, apps). Find them there and use **+ Add a job** to track them.
+- **Companies:** paste Greenhouse, Lever, Ashby or Workday careers links (or plain names for the first three) on the Companies page. Companies with their own custom careers site (for example Google) cannot be watched; use **+ Add a job** for those.
 - An optional location filter (Washington-state remote/hybrid rules) is off by default. Turn it on with `"location_filter": {"enabled": true}` in `data/config.json`, and edit `WA_PLACES` in `locfilter.py` for your area.
+- Automatic daily sweeps are off by default. To turn them on, set `"auto_sweep": true` in `data/config.json` (see `config.example.json`).
 - Put your own never-say-this rules in `data/framing_rules.txt`.
 
 ## Privacy and safety (read this)
-See `SECURITY.md`. In short: the server only answers requests from your own computer, everything is stored in files next to the app, nothing is sent anywhere unless you pick a cloud AI or paste into a chat, and files are **not encrypted** on disk. Use separate Windows/Mac/Linux accounts, or full-disk encryption, if you share a computer.
+See `SECURITY.md`. In short: the server only answers requests from your own computer, everything is stored in files next to the app, nothing is sent anywhere unless you pick a cloud AI, paste into a chat, or run a sweep (which reads public job boards), and files are **not encrypted** on disk. Use separate Windows/Mac/Linux accounts, or full-disk encryption, if you share a computer.
 
 ## Tests
 `python -m unittest discover -s tests`

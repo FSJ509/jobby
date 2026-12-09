@@ -6,15 +6,19 @@ from datetime import date, datetime, timedelta
 from email.header import decode_header
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
-import workshop, job_alerts, smart_add, locfilter, jobfacts
+import workshop, job_alerts, smart_add, locfilter, jobfacts, searchprefs
+from watchlist import SLUG_OK, parse_company_input, drop_slugs, workday_lines
 
 HERE = Path(__file__).parent
 import profiles, companynames, aisetup
 def _first_dir(*c): return next((p for p in c if p.exists()), c[-1])
-SWEEP_DIR = _first_dir(HERE.parent / "sourcer-search", HERE / "sourcer-search")
-_RES = _first_dir(HERE.parent / "resume", HERE / "resume")
+def _own(name):
+    """Folders for sweeps, resumes and drafts. Only the author's own layout looks next to the app folder; an installed copy stays inside its own folder."""
+    return _first_dir(HERE.parent / name, HERE / name) if searchprefs.dev_layout() else HERE / name
+SWEEP_DIR = searchprefs.sweep_dir()
+_RES = _own("resume")
 _kbs = sorted(_RES.glob("*KnowledgeBase*.md")) if _RES.exists() else []
-_LEGACY = {"data": HERE / "data", "tailored": _first_dir(HERE.parent / "tailored", HERE / "tailored"), "name": "Main profile",
+_LEGACY = {"data": HERE / "data", "tailored": _own("tailored"), "name": "Main profile",
            "kb": _kbs[0] if _kbs else _RES / "knowledge_base.md"}
 REG = profiles.Registry(HERE, _LEGACY)
 DATA = DB = TAILORED = KB = None; SWEEPS = False; ACTIVE = None
@@ -39,7 +43,7 @@ mail_state = {"running": False, "msg": "", "unmatched": []}
 lock = threading.Lock()
 
 def cfg():
-    d = {"auto_sweep": True, "sweep_time": "07:30", "ollama_url": "http://localhost:11434", "model": "qwen2.5:7b", "imap": None}
+    d = {"auto_sweep": False, "sweep_time": "07:30", "ollama_url": "http://localhost:11434", "model": "qwen2.5:7b", "imap": None}
     try: d.update(json.loads((DATA / "config.json").read_text(encoding="utf-8-sig")))
     except Exception: pass
     return d
@@ -106,7 +110,6 @@ def import_csv(f, source, track_closed=True):
         url = row["url"].strip(); urls.add(url)
         if c.execute("SELECT 1 FROM roles WHERE url=?", (url,)).fetchone():
             c.execute("UPDATE roles SET last_verified=?, posting_status=CASE WHEN posting_status IN ('possibly_closed','unable_to_verify') THEN 'open' ELSE posting_status END WHERE url=?", (today, url)); continue
-        if OUT_OF_SCOPE.search(row["title"]): skipped += 1; continue
         key = (norm(row["company"]), norm(row["title"]))
         if source in ("sweep-board", "sweep-alert") and key in existing: skipped += 1; continue
         verdict, lnote = locfilter.classify(row.get("location", ""), row.get("type", ""), row["title"], lconf)
@@ -132,19 +135,33 @@ def import_all():
     e = import_csv(SWEEP_DIR / "results" / "alert_leads.csv", "sweep-alert", track_closed=False)
     return f"Career pages: {a}. Amazon/Workday: {b}. Job boards: {d}. Job alerts: {e}."
 
+def sweep_summary():
+    """One honest line about what the career-page step actually did."""
+    try: d = json.loads((SWEEP_DIR / "results" / "last_run.json").read_text(encoding="utf-8"))
+    except Exception: return ""
+    n, ok_ = d.get("companies", 0), d.get("reached", 0)
+    if not n: return "No companies are on your list yet, so no career pages were checked (add some on the Companies page). "
+    return (f"Checked {n} companies: {ok_} had a readable careers page" + (f", {n - ok_} could not be read (no connection, or the board name is wrong; see the Companies page)" if n > ok_ else "")
+            + f". {d.get('matching', 0)} open roles match your search ({d.get('fresh', 0)} posted in the last {d.get('hours', 24)} hours). ")
+
 def run_sweep():
     with lock:
         if sweep_state["running"]: return False
+        if not searchprefs.load():
+            sweep_state["msg"] = "Choose the jobs you want first: click Search settings."; return False
         sweep_state.update(running=True, msg="Sweeping company career pages...", log="")
     def work():
         try:
+            try: (SWEEP_DIR / "results" / "last_run.json").unlink()
+            except OSError: pass
             p = subprocess.run([sys.executable, "sourcer_search.py", "--hours", "24"], cwd=SWEEP_DIR, capture_output=True, text=True, timeout=1800, creationflags=NOWIN)
             sweep_state["log"] = (p.stdout + p.stderr)[-3000:]
+            career = sweep_summary() if p.returncode == 0 else "The career-page step did not finish (" + ((p.stderr or p.stdout).strip().splitlines() or ["unknown error"])[-1][:160] + "). "
             sweep_state["msg"] = "Checking Amazon / Workday..."
             subprocess.run([sys.executable, "extra_sources.py"], cwd=HERE, capture_output=True, text=True, timeout=600, creationflags=NOWIN)
             sweep_state["msg"] = "Checking job boards and verifying leads on company sites..."
             subprocess.run([sys.executable, "board_sources.py"], cwd=HERE, capture_output=True, text=True, timeout=1500, creationflags=NOWIN)
-            sweep_state["msg"] = "Sweep done. " + import_all()
+            sweep_state["msg"] = "Sweep done. " + career + import_all()
             try: enrich_roles(40)
             except Exception: pass
             meta_set("last_sweep", date.today().isoformat())
@@ -399,7 +416,7 @@ def mail_setup_view():
     im = cfg().get("imap") if isinstance(cfg().get("imap"), dict) else {}
     env = im.get("password_env") or ""
     return {"configured": bool(im.get("user")), "host": im.get("host") or "imap.gmail.com", "user": im.get("user") or "", "password_env": env or "JT_MAIL_PASSWORD",
-            "env_set": bool(env and os.environ.get(env)), "legacy_password_in_file": bool(im.get("app_password")), "presets": MAIL_PRESETS}
+            "env_set": bool(env and os.environ.get(env)), "legacy_password_in_file": bool(im.get("app_password")), "presets": MAIL_PRESETS, "platform": sys.platform}
 
 def mail_setup_save(b):
     f = DATA / "config.json"; cur = json.loads(f.read_text(encoding="utf-8-sig")) if f.exists() else {}
@@ -646,7 +663,7 @@ def smart_preview(b):
     c = db(); rows = c.execute("SELECT id,company,title,url,apply_url,app_status FROM roles").fetchall(); c.close()
     for it in items:
         t = it.get("title") or ""
-        it["scope"] = ("Manager/Director-level title - outside your IC-only filter" if OUT_OF_SCOPE.search(t)
+        it["scope"] = ("Manager/Director-level title - check scope" if OUT_OF_SCOPE.search(t)
                        else "'Lead' title - check scope" if re.search(r"\blead\b", t, re.I) else "")
         it["duplicate"] = None
         for r in rows:
@@ -687,6 +704,186 @@ def smart_save(b):
     c.close(); return out
 
 
+
+# ---------- Search settings + the list of companies Jobby watches ----------
+SUGGEST_COMPANIES = ["stripe", "airbnb", "figma", "coinbase", "discord", "cloudflare", "datadog", "databricks", "gitlab", "reddit",
+                     "robinhood", "duolingo", "asana", "lyft", "pinterest", "dropbox", "twilio", "instacart", "ramp", "notion"]
+comp_state = {"running": False, "msg": "", "results": []}
+ATS_NAMES = {"gh": "Greenhouse", "lv": "Lever", "ab": "Ashby", "wd": "Workday"}
+WD_FILE = HERE / "data" / "workday_sites.txt"      # the sweep scripts read this same file
+WD_KEY = re.compile(r"^wd:([a-z0-9-]{1,60})\|(wd\d{1,3})\|([A-Za-z0-9][A-Za-z0-9_.-]{0,80})$")
+
+def workday_count(tenant, wd, site):
+    """Open roles on a Workday careers site, or None when it cannot be read. The host is always tenant.wdN.myworkdayjobs.com."""
+    url = f"https://{tenant}.{wd}.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs"
+    req = urllib.request.Request(url, data=json.dumps({"appliedFacets": {}, "limit": 1, "offset": 0, "searchText": ""}).encode(),
+                                 headers={"User-Agent": "Mozilla/5.0 JobTracker", "Accept": "application/json", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r: d = json.loads(r.read().decode("utf-8", "replace"))
+        return int(d.get("total", 0)) if isinstance(d, dict) and "jobPostings" in d else None
+    except Exception: return None
+
+def _sweep_mod():
+    if str(SWEEP_DIR) not in sys.path: sys.path.insert(0, str(SWEEP_DIR))
+    import sourcer_search as S
+    return S
+
+def watch_slugs():
+    f = SWEEP_DIR / "companies.txt"
+    if not f.exists(): return []
+    out = []
+    for line in f.read_text(encoding="utf-8").splitlines():
+        if not line.strip().startswith("#"): out += line.split()
+    return list(dict.fromkeys(out))
+
+def watch_view():
+    try: st = json.loads((SWEEP_DIR / "state.json").read_text(encoding="utf-8")).get("boards", {})
+    except Exception: st = {}
+    rows = []
+    for sl in watch_slugs():
+        b = st.get(sl)
+        rows.append({"slug": sl, "status": "unchecked" if not b else ("working" if b.get("ats") else "notfound"),
+                     "ats": (b or {}).get("ats", []), "open": (b or {}).get("open")})
+    try: wst = json.loads((SWEEP_DIR / "state.json").read_text(encoding="utf-8")).get("workday", {})
+    except Exception: wst = {}
+    try: wl = workday_lines(WD_FILE.read_text(encoding="utf-8")) if WD_FILE.exists() else []
+    except Exception: wl = []
+    for t, w, site, name in wl:
+        key = f"wd:{t.lower()}|{w.lower()}|{site}"; o = wst.get(key, {}).get("open")
+        rows.append({"slug": key, "name": f"{name} (Workday)", "status": "working" if o is not None else "unchecked", "ats": ["wd"], "open": o})
+    try: last = json.loads((SWEEP_DIR / "results" / "last_run.json").read_text(encoding="utf-8"))
+    except Exception: last = None
+    return {"companies": rows, "last_run": last, "suggest": [x for x in SUGGEST_COMPANIES if x not in {r["slug"] for r in rows}], "sweeps": SWEEPS,
+            "file": str(SWEEP_DIR / "companies.txt")}
+
+def _try_board(slug, ats_list, S):
+    def get(url, timeout=8): return S.http_json(url, timeout=timeout)
+    for ats in ats_list:
+        try: return ats, len(list(S.FETCHERS[ats](slug, get)))
+        except Exception: continue
+    return None, 0
+
+def add_companies(text):
+    from concurrent.futures import ThreadPoolExecutor
+    entries = parse_company_input(text); S = _sweep_mod(); have = set(watch_slugs())
+    try: have_wd = {f"wd:{t.lower()}|{w.lower()}|{x}" for t, w, x, _ in workday_lines(WD_FILE.read_text(encoding="utf-8"))} if WD_FILE.exists() else set()
+    except Exception: have_wd = set()
+    def one(e):
+        label, guesses, hint, bad = e
+        if bad: return {"input": label, "ok": False, "msg": bad}
+        if hint == "wd":
+            t, w, site = guesses[0].split("|"); key = f"wd:{t}|{w}|{site}"
+            if key in have_wd: return {"input": label, "ok": True, "already": True, "slug": key, "msg": "Already on your list."}
+            n = workday_count(t, w, site)
+            if n is None: return {"input": label, "ok": False, "msg": "Could not read that Workday site. Check the link opens the company's job list, and that you are connected to the internet."}
+            return {"input": label, "ok": True, "slug": key, "ats": "wd", "open": n, "wd": (t, w, site), "msg": f"Found {t} on Workday: {n} open roles in total."}
+        for sl in guesses:
+            if sl in have: return {"input": label, "ok": True, "already": True, "slug": sl, "msg": f"Already on your list ({sl})."}
+            ats, n = _try_board(sl, [hint] if hint else list(S.FETCHERS), S)
+            if ats: return {"input": label, "ok": True, "slug": sl, "ats": ats, "open": n, "msg": f"Found {sl} on {ATS_NAMES[ats]}: {n} open roles in total."}
+        return {"input": label, "ok": False, "msg": "No Greenhouse, Lever or Ashby careers page found under that name (Workday companies need their careers link). Try the exact name from the company's job-page address (for example jobs.lever.co/NAME), or paste that link."}
+    with ThreadPoolExecutor(max_workers=6) as ex: res = list(ex.map(one, entries))
+    new_all = [r for r in res if r["ok"] and not r.get("already")]
+    new_wd = [r for r in new_all if r.get("ats") == "wd"]; new = [r for r in new_all if r.get("ats") != "wd"]
+    if new_wd:
+        WD_FILE.parent.mkdir(parents=True, exist_ok=True)
+        old_t = WD_FILE.read_text(encoding="utf-8") if WD_FILE.exists() else ""
+        with open(WD_FILE, "a", encoding="utf-8") as h:
+            h.write(("" if old_t.endswith("\n") or not old_t else "\n") + "".join(f"{t}|{w}|{x}|{re.sub(r'[|]', ' ', t).replace('-', ' ').title()}\n" for t, w, x in (r["wd"] for r in new_wd)))
+        try:
+            sf = SWEEP_DIR / "state.json"; st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
+            for r in new_wd: st.setdefault("workday", {})[r["slug"]] = {"open": r["open"], "checked": datetime.now().astimezone().isoformat()}
+            sf.parent.mkdir(parents=True, exist_ok=True); sf.write_text(json.dumps(st, indent=1), encoding="utf-8")
+        except Exception: pass
+        for r in new_wd: r.pop("wd", None)
+    for r in res: r.pop("wd", None)
+    if new:
+        f = SWEEP_DIR / "companies.txt"; f.parent.mkdir(parents=True, exist_ok=True)
+        old = f.read_text(encoding="utf-8") if f.exists() else ""
+        with open(f, "a", encoding="utf-8") as h:
+            h.write(("" if old.endswith("\n") or not old else "\n") + "# added in Jobby " + date.today().isoformat() + "\n" + " ".join(r["slug"] for r in new) + "\n")
+        try:
+            sf = SWEEP_DIR / "state.json"; st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
+            for r in new: st.setdefault("boards", {})[r["slug"]] = {"ats": [r["ats"]], "checked": datetime.now().astimezone().isoformat(), "open": r["open"]}
+            sf.write_text(json.dumps(st, indent=1), encoding="utf-8")
+        except Exception: pass
+    return res
+
+def run_add_companies(text):
+    try:
+        res = add_companies(text); good = sum(1 for r in res if r["ok"]); comp_state.update(results=res, msg=f"Added {sum(1 for r in res if r['ok'] and not r.get('already'))} of {len(res)}." + (f" {len(res) - good} could not be found." if len(res) > good else ""))
+    except Exception as e:
+        comp_state.update(results=[], msg=f"Could not check those: {e}")
+    comp_state["running"] = False
+
+def remove_companies(slugs):
+    wd_drop = {x for x in slugs if isinstance(x, str) and WD_KEY.match(x)}
+    removed = 0
+    if wd_drop and WD_FILE.exists():
+        text = WD_FILE.read_text(encoding="utf-8"); out = []
+        for line in text.splitlines():
+            p = [x.strip() for x in line.split("|")]
+            if len(p) == 4 and not line.strip().startswith("#") and f"wd:{p[0].lower()}|{p[1].lower()}|{p[2]}" in wd_drop: removed += 1; continue
+            out.append(line)
+        (WD_FILE.parent / "workday_sites.txt.bak").write_text(text, encoding="utf-8")
+        tmp = WD_FILE.with_suffix(".tmp"); tmp.write_text("\n".join(out) + "\n", encoding="utf-8"); tmp.replace(WD_FILE)
+        try:
+            sf = SWEEP_DIR / "state.json"
+            if sf.exists():
+                st = json.loads(sf.read_text(encoding="utf-8"))
+                for x in wd_drop: st.get("workday", {}).pop(x, None)
+                sf.write_text(json.dumps(st, indent=1), encoding="utf-8")
+        except Exception: pass
+    return removed + _remove_boards(slugs)
+
+def _remove_boards(slugs):
+    drop = {x for x in slugs if isinstance(x, str) and SLUG_OK.match(x)}
+    f = SWEEP_DIR / "companies.txt"
+    if not drop or not f.exists(): return 0
+    text = f.read_text(encoding="utf-8"); out, n = drop_slugs(text, drop)
+    (SWEEP_DIR / "companies.txt.bak").write_text(text, encoding="utf-8")
+    tmp = f.with_suffix(".tmp"); tmp.write_text(out, encoding="utf-8"); tmp.replace(f)
+    try:
+        sf = SWEEP_DIR / "state.json"
+        if sf.exists():
+            st = json.loads(sf.read_text(encoding="utf-8"))
+            for x in drop: st.get("boards", {}).pop(x, None)
+            sf.write_text(json.dumps(st, indent=1), encoding="utf-8")
+    except Exception: pass
+    return n
+
+def search_view():
+    return {"prefs": searchprefs.load(), "presets": searchprefs.PRESETS, "sweeps": SWEEPS}
+
+def erase_everything(b):
+    """Main-profile 'start over': overwrites and deletes everything Jobby itself stored. Files of yours (resume folder, tailored
+    documents, anything Jobby did not create) are never touched."""
+    if not (REG.get(ACTIVE) or {}).get("legacy"): return {"ok": False, "msg": "Use Delete on this profile instead."}
+    if str(b.get("confirm", "")).strip() != "ERASE": return {"ok": False, "msg": 'Type ERASE (capital letters) to confirm.'}
+    rec = REG.get(ACTIVE) or {}
+    if rec.get("pin"):
+        ok, msg = REG.check_pin(ACTIVE, b.get("pin"))
+        if not ok: return {"ok": False, "msg": msg}
+    errs = []
+    errs += profiles.wipe_tree(DATA)
+    if not searchprefs.dev_layout():       # in an installed copy these folders are Jobby's own; in the author's layout they hold the person's real files
+        if TAILORED.exists(): errs += profiles.wipe_tree(TAILORED)
+        if KB.exists() and KB.name == "knowledge_base.md": errs += _wipe_file(KB)
+    for name in ("results", "state.json", "companies.txt", "companies.txt.bak"):
+        t = SWEEP_DIR / name
+        try:
+            if t.is_dir(): errs += profiles.wipe_tree(t)
+            elif t.exists(): errs += _wipe_file(t)
+        except Exception as e: errs.append(str(e))
+    return {"ok": not errs, "msg": "" if not errs else "Some files could not be removed: " + "; ".join(errs[:3])}
+
+def _wipe_file(f):
+    try:
+        size = f.stat().st_size
+        with open(f, "r+b") as h: h.write(b"\0" * size); h.flush(); os.fsync(h.fileno())
+        f.unlink(); return []
+    except Exception as e: return [f"{f.name}: {e}"]
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def send(self, obj, code=200, ctype="application/json", extra=None):
@@ -695,7 +892,13 @@ class H(BaseHTTPRequestHandler):
         for k, v in (extra or {}).items(): self.send_header(k, v)
         self.end_headers(); self.wfile.write(b)
     def body(self):
-        n = int(self.headers.get("Content-Length", 0)); return json.loads(self.rfile.read(n) or b"{}")
+        try: n = int(self.headers.get("Content-Length", 0))
+        except ValueError: n = -1
+        if n < 0 or n > 8_000_000: raise ValueError("request too large")
+        try: d = json.loads(self.rfile.read(n) or b"{}")
+        except Exception: raise ValueError("request was not valid JSON")
+        if not isinstance(d, dict): raise ValueError("request must be a JSON object")
+        return d
     def local_only(self):
         ok_hosts = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
         org = self.headers.get("Origin")
@@ -755,13 +958,22 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/ai/models": return self.send({"models": workshop.installed_models(), "current": workshop.ai_conf().get("model")})
         if p == "/api/mail/status": return self.send(mail_state)
         if p == "/api/mail/setup": return self.send(mail_setup_view())
+        if p == "/api/search/setup": return self.send(search_view())
+        if p == "/api/companies/watch": return self.send(watch_view())
+        if p == "/api/companies/add/status": return self.send(comp_state)
         m = re.match(r"/api/ics/(.+)", p)
         if m:
             b = ics(m.group(1))
             return self.send(b, ctype="text/calendar", extra={"Content-Disposition": 'attachment; filename="job-event.ics"'}) if b else self.send({"error": "set a follow-up date or interview time first"}, 400)
         if p == "/api/kb": return self.send({"entries": workshop.list_entries(), "import_path": str(cfg().get("kb_import_path") or KB), "ai": workshop.ai_conf()})
         m = re.match(r"/api/highlight/(.+)", p)
-        if m: return self.send(workshop.highlight(urllib.request.unquote(m.group(1))))
+        if m:
+            res = workshop.highlight(urllib.request.unquote(m.group(1)))
+            if isinstance(res, dict):
+                try:
+                    cc = db(); res["kb_empty"] = cc.execute("SELECT COUNT(*) FROM kb_entries").fetchone()[0] == 0; cc.close()
+                except Exception: pass
+            return self.send(res)
         m = re.match(r"/api/phrasing/(.+)", p)
         if m: return self.send(workshop.latest_phrasing(urllib.request.unquote(m.group(1))) or {})
         m = re.match(r"/api/workshop/(.+)", p)
@@ -774,9 +986,32 @@ class H(BaseHTTPRequestHandler):
         self.send({"error": "not found"}, 404)
     def do_POST(self):
         if not self.local_only(): return
-        b = self.body(); p = self.path
+        try: b = self.body()
+        except ValueError as e: return self.send({"error": str(e)}, 413 if "large" in str(e) else 400)
+        p = self.path
+        if p == "/api/quit":
+            if busy(): return self.send({"ok": False, "msg": "Jobby is still working on something. Wait for it to finish, then quit."})
+            self.send({"ok": True}); threading.Thread(target=lambda: (time.sleep(0.4), os._exit(0)), daemon=True).start(); return
         if p.startswith("/api/profiles"): return self.profiles_api(p, b)
         if not self.gate(p): return
+        if p == "/api/erase":
+            with switch_lock:
+                if busy(): return self.send({"ok": False, "msg": "Jobby is still working on something. Wait for it to finish."})
+                r = erase_everything(b); self.send(r)
+                if r["ok"]: threading.Thread(target=lambda: (time.sleep(0.5), os._exit(0)), daemon=True).start()
+                return
+        if p == "/api/search/setup":
+            try: return self.send({"ok": True, "prefs": searchprefs.save(b)})
+            except ValueError as e: return self.send({"ok": False, "msg": str(e)})
+        if p == "/api/companies/add":
+            with lock:
+                if comp_state["running"]: return self.send({"ok": False, "msg": "Still checking the last batch."})
+                if sweep_state["running"]: return self.send({"ok": False, "msg": "A sweep is running. Try again when it finishes."})
+                comp_state.update(running=True, msg="Looking each one up on Greenhouse, Lever and Ashby...", results=[])
+            threading.Thread(target=run_add_companies, args=(b.get("text"),), daemon=True).start(); return self.send({"ok": True})
+        if p == "/api/companies/remove":
+            if sweep_state["running"]: return self.send({"ok": False, "msg": "A sweep is running. Try again when it finishes."})
+            return self.send({"ok": True, "removed": remove_companies(b.get("slugs") or [])})
         c = db()
         if p == "/api/companies/verify":
             with lock:
@@ -790,7 +1025,8 @@ class H(BaseHTTPRequestHandler):
                 if enrich_state["running"]: return self.send({"ok": False})
                 enrich_state["running"] = True
             threading.Thread(target=enrich_roles, args=(80,), daemon=True).start(); return self.send({"ok": True})
-        if p == "/api/sweep": return self.send({"ok": run_sweep()})
+        if p == "/api/sweep":
+            ok = run_sweep(); return self.send({"ok": ok, "need": "search" if (not ok and not searchprefs.load()) else None})
         if p == "/api/import": return self.send({"msg": import_all()})
         if p == "/api/score": return self.send({"ok": start_ai(score_roles, b.get("ids"))})
         if p == "/api/ai/compare":
