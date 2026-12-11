@@ -1058,7 +1058,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/kb/commit":               # saves only the lines the person ticked
             ok_kinds = {"experience", "achievement", "skill", "education", "story", "note"}
             added = dup = 0
-            for it in (b.get("items") or [])[:resumeimport.MAX_ITEMS]:
+            for it in (b.get("items") or [])[:900]:
                 if not isinstance(it, dict): continue
                 t = str(it.get("text", "")).strip()[:2000]
                 if not t: continue
