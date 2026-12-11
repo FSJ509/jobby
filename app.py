@@ -145,6 +145,38 @@ def sweep_summary():
     return (f"Checked {n} companies: {ok_} had a readable careers page" + (f", {n - ok_} could not be read (no connection, or the board name is wrong; see the Companies page)" if n > ok_ else "")
             + f". {d.get('matching', 0)} open roles match your search ({d.get('fresh', 0)} posted in the last {d.get('hours', 24)} hours). ")
 
+def _run_step(script, timeout):
+    """Run one sweep script. Returns None when it finished, or a short reason it did not."""
+    try:
+        p = subprocess.run([sys.executable, script], cwd=HERE, capture_output=True, text=True, timeout=timeout, creationflags=NOWIN)
+        sweep_state["log"] = (sweep_state.get("log", "") + "\n" + (p.stdout + p.stderr))[-6000:]
+        if p.returncode != 0: return ((p.stderr or p.stdout).strip().splitlines() or ["unknown error"])[-1][:160]
+    except subprocess.TimeoutExpired: return f"it took longer than {timeout // 60} minutes and was stopped"
+    return None
+
+def sources_summary(step_ok=None):
+    """One plain line per source that found nothing or failed, so an empty sweep says why."""
+    step_ok = step_ok or {}; res = SWEEP_DIR / "results"; notes = []
+    def load(f):
+        try: return json.loads((res / f).read_text(encoding="utf-8"))
+        except Exception: return None
+    ex = load("extra_status.json")
+    if step_ok.get("extra"): notes.append(f"Amazon/Workday step did not finish: {step_ok['extra']}.")
+    elif ex:
+        a = ex.get("amazon") or {}
+        if a and not a.get("ok"): notes.append("Amazon could not be checked (no connection, or the site refused).")
+        bad = [w for w in ex.get("workday", []) if not w.get("ok")]
+        good = [w for w in ex.get("workday", []) if w.get("ok")]
+        if good: notes.append("Workday: " + ", ".join(f"{w['name']} {w['found']}" for w in good[:8]) + (" more" if len(good) > 8 else "") + " matching.")
+        for w in bad[:5]: notes.append(f"Workday {w['name']}: {w['error']}.")
+    bs = load("board_status.json")
+    if step_ok.get("boards"): notes.append(f"Job-board step did not finish: {step_ok['boards']}.")
+    elif bs:
+        names = {"remoteok": "Remote OK", "jobicy": "Jobicy", "adzuna": "Adzuna"}
+        down = [names.get(k, k) for k, v in bs.items() if not v.get("ok")]
+        if down: notes.append("Could not reach " + ", ".join(down) + " this time.")
+    return (" " + " ".join(notes)) if notes else ""
+
 def run_sweep():
     with lock:
         if sweep_state["running"]: return False
@@ -158,11 +190,15 @@ def run_sweep():
             p = subprocess.run([sys.executable, "sourcer_search.py", "--hours", "24"], cwd=SWEEP_DIR, capture_output=True, text=True, timeout=1800, creationflags=NOWIN)
             sweep_state["log"] = (p.stdout + p.stderr)[-3000:]
             career = sweep_summary() if p.returncode == 0 else "The career-page step did not finish (" + ((p.stderr or p.stdout).strip().splitlines() or ["unknown error"])[-1][:160] + "). "
+            res = SWEEP_DIR / "results"
+            for f in ("extra_status.json", "board_status.json"):
+                try: (res / f).unlink()
+                except OSError: pass
             sweep_state["msg"] = "Checking Amazon / Workday..."
-            subprocess.run([sys.executable, "extra_sources.py"], cwd=HERE, capture_output=True, text=True, timeout=600, creationflags=NOWIN)
+            step_ok = {"extra": _run_step("extra_sources.py", 600), "boards": None}
             sweep_state["msg"] = "Checking job boards and verifying leads on company sites..."
-            subprocess.run([sys.executable, "board_sources.py"], cwd=HERE, capture_output=True, text=True, timeout=1500, creationflags=NOWIN)
-            sweep_state["msg"] = "Sweep done. " + career + import_all()
+            step_ok["boards"] = _run_step("board_sources.py", 1500)
+            sweep_state["msg"] = "Sweep done. " + career + import_all() + sources_summary(step_ok)
             try: enrich_roles(40)
             except Exception: pass
             meta_set("last_sweep", date.today().isoformat())

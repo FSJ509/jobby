@@ -1,0 +1,69 @@
+"""Offline tests for the sweep sources (no network). Run: python -m unittest discover -s tests"""
+import io, sys, unittest, urllib.error
+from datetime import date
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import extra_sources as X, board_sources as B, searchprefs
+
+class _M:  # matcher stand-in: keep titles containing "engineer"
+    def ok(self, t, *more): return "engineer" in t.lower()
+    def terms(self): return ["engineer"]
+
+def http_error(code):
+    return urllib.error.HTTPError("https://x", code, "err", {}, io.BytesIO(b""))
+
+class PostedLabelTests(unittest.TestCase):
+    T = date(2026, 12, 10)
+    def test_workday_relative(self):
+        self.assertEqual(X.posted_label("Posted Today", self.T), "Thu Dec 10")
+        self.assertEqual(X.posted_label("Posted Yesterday", self.T), "Wed Dec 9")
+        self.assertEqual(X.posted_label("Posted 3 Days Ago", self.T), "Mon Dec 7")
+        self.assertEqual(X.posted_label("Posted 30+ Days Ago", self.T), "Tue Nov 10 or earlier")
+    def test_amazon_date(self):
+        self.assertEqual(X.posted_label("December  8, 2026"), "Tue Dec 8")
+    def test_unknown_kept(self):
+        self.assertEqual(X.posted_label("sometime"), "sometime")
+        self.assertEqual(X.posted_label(None), "")
+
+class WorkdayTests(unittest.TestCase):
+    def setUp(self): self._m = X.M; X.M = _M()
+    def tearDown(self): X.M = self._m
+
+    def test_pages_and_filters(self):
+        pages = [{"total": 25, "jobPostings": [{"title": f"Engineer {i}", "externalPath": f"/job/{i}", "postedOn": "Posted Today", "locationsText": "Remote"} for i in range(20)]},
+                 {"total": 25, "jobPostings": [{"title": "Chef", "externalPath": "/job/x"}, {"title": "Data Engineer", "externalPath": "/job/y"}]}]
+        calls = []
+        def call(url, body): calls.append(body["offset"]); return pages[len(calls) - 1]
+        rows = X.workday("acme", "wd5", "Careers", "Acme", call=call, term="engineer")
+        self.assertEqual(calls, [0, 20]); self.assertEqual(len(rows), 21)
+        self.assertEqual(rows[0][5], "https://acme.wd5.myworkdayjobs.com/Careers/job/0")
+        self.assertNotIn("Posted", rows[0][0])
+
+    def test_blocked_gives_plain_reason(self):
+        X.time.sleep, real = (lambda s: None), X.time.sleep
+        try:
+            def call(url, body): raise http_error(429)
+            with self.assertRaises(X.Blocked): X.workday("acme", "wd5", "Careers", "Acme", call=call, term="x")
+            def call404(url, body): raise http_error(404)
+            with self.assertRaises(LookupError): X.workday("acme", "wd5", "Careers", "Acme", call=call404, term="x")
+        finally: X.time.sleep = real
+
+    def test_retry_once_after_429(self):
+        X.time.sleep, real = (lambda s: None), X.time.sleep
+        n = []
+        def call(url, body):
+            n.append(1)
+            if len(n) == 1: raise http_error(429)
+            return {"jobPostings": []}
+        try: self.assertEqual(X.workday("a", "wd1", "S", "A", call=call, term="x"), [])
+        finally: X.time.sleep = real
+        self.assertEqual(len(n), 2)
+
+class BoardTests(unittest.TestCase):
+    def test_verify_matches_company_feed(self):
+        lead = {"company": "Acme Inc", "title": "Senior Software Engineer"}
+        fetchers = {"gh": lambda slug: [{"title": "Senior Software Engineer", "url": "u"}] if slug == "acme" else (_ for _ in ()).throw(Exception())}
+        j, slug, ats = B.verify(lead, fetchers, {})
+        self.assertEqual((slug, ats), ("acme", "gh")); self.assertEqual(j["url"], "u")
+
+if __name__ == "__main__": unittest.main()

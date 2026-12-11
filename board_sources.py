@@ -97,11 +97,15 @@ def run(g=get, fetchers=None, companies_file=None):
         print("No search is set up yet - open Jobby, click Search settings, choose the job titles you want."); return []
     if fetchers is None:
         sys.path.insert(0, str(SWEEP)); import sourcer_search as S; fetchers = {"gh": S.fetch_gh, "ab": S.fetch_ab, "lv": S.fetch_lv}
-    leads = []
+    leads, status = [], {}
     for name, fn in (("remoteok", remoteok), ("jobicy", jobicy), ("adzuna", adzuna)):
         if cfg.get(name, True) is False: continue
-        try: leads += fn(g)
-        except Exception as e: print(f"{name} failed: {e}")
+        try:
+            got = fn(g); leads += got; status[name] = {"ok": True, "found": len(got)}
+        except Exception as e:
+            status[name] = {"ok": False, "error": str(e)[:200]}; print(f"{name} failed: {e}")
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    (OUT.parent / "board_status.json").write_text(json.dumps(status, indent=1), encoding="utf-8")
     cf = companies_file or SWEEP / "companies.txt"
     known = set(cf.read_text(encoding="utf-8").split()) if cf.exists() else set()
     rows, cache, newslugs = [], {}, []
