@@ -197,7 +197,11 @@ journey('stats page draws', async () => {
 journey('profiles: a second profile has its own empty job list', async () => {
   await closeAll(); await page.click('#profbtn'); await wait(400);
   await page.fill('#pf_n', 'QA Friend'); await page.click('#pf_c'); await wait(800);
-  await page.locator('#pfov button', { hasText: /Switch|Use/ }).first().click(); await wait(1200);
+  await page.locator('#pfov button', { hasText: /Switch|Use/ }).first().click();
+  // A new profile starts fresh, so it shows the first-run AI screen too.
+  await page.waitForSelector('[data-m=manual]', { timeout: 30000 });
+  await page.click('[data-m=manual]'); await page.click('#su_save');
+  await until(async () => /manual/i.test(await page.textContent('#aichip')), 15000, 'the new profile to finish setup');
   await closeAll(); await nav('all');
   assert.equal(await rows().count(), 0, 'new profile should start with no jobs');
   await page.click('#profbtn'); await wait(400);
