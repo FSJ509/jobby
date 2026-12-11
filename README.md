@@ -117,7 +117,11 @@ If something here does not work for you, that is useful to know. See below.
 - This is a one-person project. Replies may be slow, and it comes with no warranty (see `LICENSE`).
 
 ## Tests
-`python -m unittest discover -s tests`
+- **Unit tests:** `python -m unittest discover -s tests`
+- **Browser walkthrough:** a browser clicks through Jobby on a fresh install the way a person would (first run, search settings, a sweep, filters, steps, archive, adding jobs, resume import, match view, profiles, dark mode, phone size), using fake job boards so it never depends on the internet. Run it with `cd tests/e2e`, `npm install`, `npx playwright install chromium`, `node --test qa.test.js`. Screenshots of each step land in `tests/e2e/output/`.
+- **Live job-site check:** `python tests/live_sources_check.py` asks each real job site Jobby reads (Greenhouse, Lever, Ashby, Workday, Amazon, Remote OK, Jobicy) for jobs and reports any whose format has changed.
+
+All three run automatically on GitHub: the first two on every pull request, the live check every Monday morning. GitHub emails the repository owner when one fails.
 
 ## License
 MIT. See `LICENSE`.

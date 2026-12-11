@@ -172,7 +172,8 @@ def parse(text, what="resume"):
         if sec is None:
             if saw_head:                                       # name / headline lines above the first heading
                 if idx == 0 and len(body) <= 40 and not DATES.search(body) and len(body.split()) <= 4 and not any(ch.isdigit() for ch in body): continue
-                sec, kind = ("Resume", "experience") if body.startswith("#") else ("Top of resume", "note")
+                job_line = DATES.search(body) and not bullet and len(body) <= 140 and not body.endswith(".")   # "Acme - Recruiter, 2020-2024" before any heading
+                sec, kind = ("Resume", "experience") if body.startswith("#") or job_line else ("Top of resume", "note")
             else: sec, kind = "Resume", "experience"
         sample.append(body)
         if body.startswith("#"):

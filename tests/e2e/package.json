@@ -1,0 +1,7 @@
+{
+  "name": "jobby-qa",
+  "private": true,
+  "description": "Automatic browser tests for Jobby. See qa.test.js.",
+  "scripts": { "test": "node --test qa.test.js" },
+  "devDependencies": { "playwright": "1.63.0" }
+}

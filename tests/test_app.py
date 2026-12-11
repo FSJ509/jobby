@@ -28,6 +28,11 @@ class PastedPostingTests(unittest.TestCase):
         self.assertEqual(smart_add.from_text("Senior Recruiter at Acme Inc\nRemote")["company"], "Acme Inc")
 
 class ResumeImportTests(unittest.TestCase):
+    def test_jobs_pasted_without_a_heading_are_still_jobs(self):
+        import resumeimport
+        r = resumeimport.parse("Acme Corp — Senior Recruiter, 2020–2024\n- Hired 45 engineers in 2023\nSkills: Boolean search")
+        exp = [i for i in r["items"] if i["kind"] == "experience"]
+        self.assertEqual(len(exp), 1); self.assertTrue(exp[0]["checked"]); self.assertEqual(exp[0]["lines"], ["Hired 45 engineers in 2023"])
     def test_inline_skills_heading_starts_its_own_section(self):
         import resumeimport
         r = resumeimport.parse("Experience\nGlobex — Recruiter, 2017–2020\n- Ran campus recruiting\nSkills: Boolean search, Greenhouse")
