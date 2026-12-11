@@ -154,13 +154,82 @@ a{color:var(--ac);text-decoration:none;font-weight:500}a:hover{text-decoration:u
 .nav:focus-visible,.side-btn:focus-visible,.chip:focus-visible,button:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 .welcome{max-width:560px;margin:34px auto;text-align:left;line-height:1.55}.welcome h3{margin:0 0 8px;font-size:18px}.welcome ol{padding-left:20px;margin:10px 0}.welcome li{margin:7px 0}
 .fbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 28px 0;font-size:13px;color:var(--mu)}.fbar select,.fbar input{font-size:13px;padding:4px 8px;max-width:220px}.dt{color:var(--mu);font-size:12px;margin-left:4px}
+
+/* ===== v12 calm look (teal, light sidebar, quiet cards) to match the approved mockup ===== */
+:root{--bg:#F6F7F9;--panel:#fff;--panel2:#F1F3F5;--bd:#E3E7EB;--bd2:#D5DCE2;--tx:#17212B;--mu:#5B6875;--ac:#0F5E5A;--ac2:#0F5E5A;--acs:#E7F1F0;--onac:#fff;--ok:#1E8E4F;--warn:#A86412;--bad:#B4463C;
+ --sh:none;--shh:0 1px 2px rgba(23,33,43,.06),0 4px 14px rgba(23,33,43,.06);--shl:0 20px 50px rgba(23,33,43,.22);--r:12px}
+[data-theme=dark]{--bg:#0F1418;--panel:#161D22;--panel2:#1C252B;--bd:#2A353D;--bd2:#36434C;--tx:#E6EBEF;--mu:#93A1AD;--ac:#4CC2B8;--ac2:#4CC2B8;--acs:#17302E;--onac:#0B1A19;--ok:#4CC27A;--warn:#E0A44A;--bad:#E07A70;
+ --sh:none;--shh:0 2px 10px rgba(0,0,0,.35);--shl:0 20px 50px rgba(0,0,0,.6)}
+body{font:14px/1.5 Inter,"Segoe UI Variable Text","Segoe UI",-apple-system,BlinkMacSystemFont,system-ui,sans-serif;letter-spacing:0}
+a{color:var(--ac)}
+button{border-radius:8px;border:1px solid var(--bd2);box-shadow:none;padding:8px 14px}
+button:hover{border-color:var(--bd2);background:var(--panel2);box-shadow:none}
+button.p{background:var(--ac);color:var(--onac);border:0;box-shadow:none;font-weight:600}button.p:hover{background:var(--ac);filter:brightness(1.12);box-shadow:none;transform:none}
+select,input,textarea{border-radius:8px;border-color:var(--bd2)}select:focus,input:focus,textarea:focus{border-color:var(--ac);box-shadow:0 0 0 3px var(--acs)}
+select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235B6875' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")}
+/* sidebar: light, quiet */
+aside{background:var(--panel);border-right:1px solid var(--bd);color:var(--mu);padding:24px 16px}
+.logo{color:var(--tx);font-size:19px;padding:0 10px 22px}
+.nav{color:#3A4754;padding:10px 12px;border-radius:8px;font-size:14px}[data-theme=dark] .nav{color:var(--mu)}
+.nav:hover{background:var(--panel2);color:var(--tx)}
+.nav.on{background:var(--acs);color:var(--ac);font-weight:600}.nav.on:before{display:none}
+.nav b{background:transparent;color:var(--mu);font-weight:500;font-size:12px;padding:0}.nav.on b{background:transparent;color:var(--ac)}
+aside hr{border-top-color:var(--bd)!important}
+aside button{background:transparent;border:1px solid transparent;color:#3A4754;text-align:left;font-weight:500}[data-theme=dark] aside button{color:var(--mu)}
+aside button:hover{background:var(--panel2);border-color:transparent;color:var(--tx)}
+aside .sub{color:var(--mu)}
+/* header */
+.top{background:var(--bg);backdrop-filter:none;border-bottom:0;padding:24px 32px 8px}
+.top h2{font-size:26px;letter-spacing:-.02em}
+.search input{background:var(--panel);border-radius:8px}
+.chip{border-color:var(--bd2);color:var(--mu)}.chip:hover{border-color:var(--ac);color:var(--tx)}.chip.on{background:var(--acs);color:var(--ac);border-color:var(--ac);box-shadow:none}
+.toolbar{padding:8px 32px 0}
+.fbar{margin:12px 32px 0;padding:10px 12px;background:var(--panel);border:1px solid var(--bd);border-radius:12px}
+/* stats: plain counters */
+.stats{padding:16px 32px 4px}
+.stat{border:1px solid var(--bd);box-shadow:none}.stat:before{display:none}
+.stat:hover{transform:none;box-shadow:none;border-color:var(--ac)}.stat b{font-size:24px}
+.scroll{padding:12px 32px 48px}
+.banner{margin:8px 32px 0}
+/* job cards */
+.row{border:1px solid var(--bd);box-shadow:none;padding:16px 18px;margin-bottom:10px}
+.row:hover{transform:none;box-shadow:none;border-color:#C9D2DA}[data-theme=dark] .row:hover{border-color:var(--bd2)}
+.av{color:#17212B;box-shadow:none;text-shadow:none;border-radius:10px}[data-theme=dark] .av{filter:brightness(.82)}
+.ti{font-size:16px}
+.sub>span:not(.pill):not(.tier){opacity:1;color:#3A4754}[data-theme=dark] .sub>span:not(.pill):not(.tier){color:var(--mu)}
+.tier{box-shadow:none;font-weight:600}.tA{background:#1E8E4F}.tB{background:#2F6DB5}.tC{background:#A86412}.tD{background:#B4463C}.tU{background:#97A3AE}
+.pill{font-weight:500}.pill.i{background:var(--acs);color:var(--ac)}
+.fc{font-weight:500}.fc.cp{background:var(--acs);color:var(--ac);border-color:transparent}
+.ring{width:52px;height:52px;--c:var(--ac)}.ring b{width:42px;height:42px;font-size:15px}
+.scorebtn{height:40px;padding:0 14px;border-radius:999px;border:1px dashed #B7C2CC;background:var(--panel);color:var(--mu);font-size:13px;font-weight:500}
+[data-theme=dark] .scorebtn{border-color:var(--bd2)}.stats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat{padding:10px 14px;display:flex;align-items:baseline;gap:8px}.stat b{font-size:20px;display:inline}
+.scorebtn:hover{border-color:var(--ac);border-style:dashed;color:var(--ac);background:var(--panel)}
+.archbtn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 10px;border:1px solid transparent;background:transparent;color:#3A4754;font-size:13px}[data-theme=dark] .archbtn{color:var(--mu)}
+.archbtn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.archbtn:hover{background:var(--panel2);border-color:transparent}
+.row select{background-color:var(--panel);border-color:var(--bd2);color:var(--tx);height:36px}
+.row select[data-stage=applied]{background-color:#E8F0FA;color:#2F6DB5;border-color:#C5D7EE}
+.row select[data-stage=recruiter_screen],.row select[data-stage=phone_screen],.row select[data-stage=onsite],.row select[data-stage=interview]{background-color:var(--acs);color:var(--ac);border-color:#BFDAD7}
+.row select[data-stage=offer]{background-color:#E5F4EA;color:var(--ok);border-color:#BFE3CB}
+.row select[data-stage=rejected],.row select[data-stage=withdrawn]{background-color:#F8EAE8;color:var(--bad);border-color:#EBCBC6}
+[data-theme=dark] .row select[data-stage]{background-color:var(--panel2);border-color:var(--bd2)}
+@media(min-width:901px){.stpill{display:none}}
+/* other surfaces */
+.col{background:var(--panel2);width:260px}.kc{box-shadow:none}.kc:hover{transform:none;box-shadow:none;border-color:#C9D2DA}
+.card{box-shadow:none}
+.drawer{border-radius:16px 0 0 16px}
+.bar i,.wk i{background:var(--ac)}
+.empty:before{content:none}.chip{white-space:nowrap}
+.profchip{background:var(--acs);color:var(--ac);border-color:transparent}[data-theme=dark] .profchip{color:var(--ac)}
+.aiopt.sel{border-color:var(--ac);background:var(--acs)}.pfrow.act{border-color:var(--ac)}
+@media(max-width:900px){.top,.toolbar,.stats,.scroll{padding-left:16px;padding-right:16px}.fbar,.banner{margin-left:16px;margin-right:16px}}
 </style></head><body>
 <aside><div class="logo"><img src="/icon.svg" alt="" style="width:26px;height:26px;vertical-align:middle;margin-right:8px;border-radius:6px">Jobby</div>
 <div id="nav"></div><div class="sp"></div>
-<button class="side-btn" id="profbtn" title="Switch or manage profiles">👤 Switch profile</button><button class="side-btn" id="theme">☾ Theme</button><button class="side-btn" id="quitbtn" title="Stop Jobby and close it completely">⏻ Quit Jobby</button></aside>
+<button class="side-btn" id="profbtn" title="Switch or manage profiles">Switch profile</button><button class="side-btn" id="theme">Dark mode</button><button class="side-btn" id="quitbtn" title="Stop Jobby and close it completely">Quit Jobby</button></aside>
 <div class="wrap"><div class="top"><h2 id="vt">Inbox</h2><select id="mnav" class="mnav" aria-label="Go to"></select><span class="profchip" id="profchip" title="Click to switch or manage profiles"></span><div class="search"><input id="q" placeholder="Search…  ( / )"></div>
-<span id="chips"></span><select id="sort" aria-label="Sort by"><option value="posted">Newest posted</option><option value="updated">Recently updated</option><option value="touch">Last touch</option><option value="seen">First seen by Jobby</option><option value="score">AI score</option><option value="company">Company A–Z</option><option value="tier">Tier</option><option value="oldest">Oldest posted</option></select><span id="msg" style="color:var(--mu);font-size:13px"></span></div>
-<div class="toolbar" id="toolbar"><button class="p" id="sweep">⟳ Run sweep</button><button id="srchbtn" title="Choose which job titles Jobby looks for, and whether you want full-time, part-time or contract work.">⚙ Search settings</button><button id="addbtn">+ Add a job</button><button id="score" title="Gives every open role that has no score yet a fit rating from 0 to 100, based on your profile. The rating shows as the ring on each row. Runs on your computer.">★ Rate job fit (0–100)</button><button id="imp">Import latest results</button><button id="aichip" title="How Jobby connects to an AI. Click to set up or change it."></button><div class="sub" id="lastsweep"></div></div><div class="fbar" id="fbar"></div><div class="stats" id="stats"></div><div id="pols"></div><div class="scroll" id="main"></div></div>
+<span id="chips"></span><select id="sort" aria-label="Sort by"><option value="posted">Newest posted</option><option value="updated">Recently updated</option><option value="touch">Last touch</option><option value="seen">First seen by Jobby</option><option value="score">Best fit first</option><option value="company">Company A–Z</option><option value="tier">Tier</option><option value="oldest">Oldest posted</option></select><span id="msg" style="color:var(--mu);font-size:13px"></span></div>
+<div class="toolbar" id="toolbar"><button class="p" id="sweep">Find new jobs</button><button id="srchbtn" title="Choose which job titles Jobby looks for, and whether you want full-time, part-time or contract work.">Search settings</button><button id="addbtn">+ Add a job</button><button id="score" title="Gives every open role that has no score yet a fit rating from 0 to 100, based on your profile. The score shows as a ring on each row. Runs on your computer.">Score all jobs</button><button id="imp">Import latest results</button><button id="aichip" title="How Jobby connects to an AI. Click to set up or change it."></button><div class="sub" id="lastsweep"></div></div><div class="fbar" id="fbar"></div><div class="stats" id="stats"></div><div id="pols"></div><div class="scroll" id="main"></div></div>
 <div class="mv" id="mv"><div class="mvbox"><div class="mvhead"><div><h3>Match view</h3><div class="sub" id="mvt"></div></div><div class="legend" id="mvleg"></div><button id="mvx" onclick="mvClose()">✕</button></div><div class="mvbody"><div class="mvjd" id="mvjd"></div><div class="mvside" id="mvside"></div></div></div></div>
 <div class="pfov" id="pfov"></div><div class="scrim" id="scrim"></div><div class="drawer" id="drawer"></div><div class="toast" id="toast"></div>
 <div class="drawer" id="adddr" style="gap:10px"><h3>Add a job</h3><div class="lbl">Paste a job link, several links (one per line), or the whole posting text</div><textarea id="a_in" placeholder="https://jobs.lever.co/…   or paste the posting here" style="min-height:120px"></textarea><label style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--mu)"><input type="checkbox" id="a_ai" checked style="width:auto">Let my AI fill in blanks (only if something is missing)</label><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="p" id="a_read">Read it</button><button id="a_hand">Enter by hand</button><button id="a_x">Cancel</button></div><div id="a_prev" style="display:flex;flex-direction:column;gap:10px"></div></div>
@@ -183,7 +252,7 @@ const T=r=>(r.remote_status+' '+r.work_type+' '+r.title+' '+r.flag).toLowerCase(
 const closed=r=>r.posting_status=='closed'||r.posting_status=='possibly_closed';
 const isNew=r=>r.first_seen==D.today&&String(r.source).startsWith('sweep')&&!r.baseline;
 const due=r=>r.followup&&r.followup<=D.today&&!['rejected','withdrawn','offer'].includes(r.app_status);
-const col=n=>{let h=0;for(const c of n)h=(h*31+c.charCodeAt(0))%360;return `hsl(${h} 55% 45%)`};
+const col=n=>{let h=0;for(const c of n)h=(h*31+c.charCodeAt(0))%360;return `hsl(${h} 45% 91%)`};
 const ago=d=>{if(!d)return'';const n=Math.round((new Date(D.today+'T12:00:00')-new Date(d.slice(0,10)+'T12:00:00'))/864e5);return n<=0?'today':n==1?'yesterday':n+' days ago'};
 const stageCls=s=>s=='not_applied'?'':s=='applied'?'i':s=='rejected'||s=='withdrawn'?'r':'g';
 const stageName=s=>esc((D.step_labels||{})[s]||(s=='not_applied'?'Not applied':lbl(s)));
@@ -234,7 +303,7 @@ function render(){
  const L=filtered();if($('f_n'))$('f_n').textContent=(FL.within||FL.company||FL.loc||FL.step)?`Showing ${L.length} of ${D.roles.filter(VIEWS[view][1]).length}`:'';
  if(view=='pipeline'){const sts=D.statuses.filter(s=>s!='not_applied');
   $('main').innerHTML=`<div class="board">${sts.map(s=>`<div class="col" data-s="${s}"><h4>${stageName(s)}<span>${L.filter(r=>r.app_status==s).length}</span></h4>${L.filter(r=>r.app_status==s).map(r=>`<div class="kc" draggable="true" data-id="${esc(r.id)}"><div class="ti">${esc(r.title)}</div><div class="sub">${esc(r.company)} <span class="tier t${r.tier}">${r.tier}</span>${r.followup?`<span class="pill ${due(r)?'w':''}">↻ ${r.followup}</span>`:''}</div></div>`).join('')}</div>`).join('')}</div>`;return}
- $('main').innerHTML=L.map(row).join('')||(D.roles.length?'<div class="empty">Nothing matches here. Try clearing the search or the filters above.</div>':`<div class="card welcome"><h3>Welcome to Jobby</h3><div class="sub">Three steps get you going. Everything stays on this computer.</div><ol><li><b>Add your experience.</b> Open <a href="#" data-v="kb">Knowledge</a> and import your resume (a PDF, Word or text file, or paste it). Jobby only ever words things from facts you gave it.</li><li><b>Find jobs.</b> Click <b>⚙ Search settings</b> and choose the job titles you want, add companies on the <a href="#" data-v="companies">Companies</a> page, then click <b>Run sweep</b>. Or click <b>+ Add a job</b> and paste any link or posting.</li><li><b>Optional: connect an AI</b> with the <b>AI … Set up</b> button. Most features work without one.</li></ol></div>`)}
+ $('main').innerHTML=L.map(row).join('')||(D.roles.length?'<div class="empty">Nothing matches here. Try clearing the search or the filters above.</div>':`<div class="card welcome"><h3>Welcome to Jobby</h3><div class="sub">Three steps get you going. Everything stays on this computer.</div><ol><li><b>Add your experience.</b> Open <a href="#" data-v="kb">Knowledge</a> and import your resume (a PDF, Word or text file, or paste it). Jobby only ever words things from facts you gave it.</li><li><b>Find jobs.</b> Click <b>Search settings</b> and choose the job titles you want, add companies on the <a href="#" data-v="companies">Companies</a> page, then click <b>Find new jobs</b>. Or click <b>+ Add a job</b> and paste any link or posting.</li><li><b>Optional: connect an AI</b> with the <b>AI … Set up</b> button. Most features work without one.</li></ol></div>`)}
 function polOf(r){return D.policies.find(p=>String(r.company||'').toLowerCase().includes(p.company.toLowerCase()))}
 function polText(p){return `${esc(p.company)} limits you to ${p.max_apps} applications per ${p.window_months} months. You have used ${p.used}.`}
 function factsLine(r){const f=r.facts||{},b=[];
@@ -244,13 +313,13 @@ function factsLine(r){const f=r.facts||{},b=[];
  if(!f.place&&(r.missing||[]).includes('Location'))b.push('<span class="fc dim">Location not stated</span>');
  return `<div class="facts">${b.join('')}</div>`}
 function row(r){const t=T(r),p=[];
- p.push(`<span class="pill ${stageCls(r.app_status)}" style="font-weight:600">${stageName(r.app_status)}</span>`);if(isNew(r))p.push('<span class="pill g">New</span>');
+ p.push(`<span class="pill stpill ${stageCls(r.app_status)}" style="font-weight:600">${stageName(r.app_status)}</span>`);if(isNew(r))p.push('<span class="pill g">New</span>');
  if(/contract|temp|fixed/.test(t))p.push('<span class="pill i">Contract</span>');
  if(closed(r))p.push(`<span class="pill r">${lbl(r.posting_status)}</span>`);else if(r.posting_status=='unable_to_verify')p.push('<span class="pill w">Unverified</span>');
  {const pl=polOf(r);if(pl)p.push(`<span class="pill w" title="${polText(pl)}">⚠ Limit ${pl.used}/${pl.max_apps} per ${pl.window_months} mo</span>`)}if(r.flag)p.push('<span class="pill w">⚑ Flag</span>');if(r.folder)p.push(`<span class="pill g">${aiDraft(r)?'AI draft':'✓ Tailored'}</span>`);if(due(r))p.push('<span class="pill w">Follow-up due</span>');
  return `<div class="row ${r.archived?'arch':''}" data-id="${esc(r.id)}"><div class="av" style="background:${col(r.company)}">${esc(r.company[0].toUpperCase())}</div>
- <div><div class="ti">${esc(r.title)}</div><div class="sub"><span class="tier t${r.tier}">${r.tier}</span><span>${esc(r.company)}</span>${p.join('')}${postedOn(r)?`<span class="dt" title="Posted ${esc(postedOn(r))}${r.updated_on?' · updated '+esc(r.updated_on):''}">Posted ${fmtD(postedOn(r))}${r.updated_on&&r.updated_on!=postedOn(r)?' · Updated '+fmtD(r.updated_on):''}</span>`:''}</div>${factsLine(r)}</div>
- <div class="meta">${r.score!=null?`<div class="ring" style="--v:${r.score};--c:${r.score>=75?'var(--ok)':r.score>=50?'var(--warn)':'var(--bad)'}" title="AI fit ${r.score}/100 — ${esc(r.score_reason)}"><b>${r.score}</b></div>`:''}<div class="comp">${r.last_touch?`Last touch<br><b>${ago(r.last_touch)}</b>`:`<span style="opacity:.7">No contact yet</span>`}</div></div><select data-st="${esc(r.id)}" data-stage="${r.app_status}">${D.statuses.map(s=>`<option value="${s}" ${s==r.app_status?'selected':''}>${stageName(s)}</option>`).join('')}</select></div>`}
+ <div><div class="ti">${esc(r.title)}</div><div class="sub">${r.tier&&r.tier!='U'?`<span class="tier t${r.tier}" title="Tier ${r.tier}">${r.tier}</span>`:''}<span>${esc(r.company)}</span>${p.join('')}${postedOn(r)?`<span class="dt" title="Posted ${esc(postedOn(r))}${r.updated_on?' · updated '+esc(r.updated_on):''}">Posted ${fmtD(postedOn(r))}${r.updated_on&&r.updated_on!=postedOn(r)?' · Updated '+fmtD(r.updated_on):''}</span>`:''}</div>${factsLine(r)}</div>
+ <div class="meta"><button class="archbtn" data-arch="${esc(r.id)}" title="${r.archived?'Restore from archive':'Archive this job'}" aria-label="${r.archived?'Restore':'Archive'} ${esc(r.title)}">${r.archived?'Restore':ARCI+'Archive'}</button>${r.score!=null?`<div class="ring" style="--v:${r.score};--c:${r.score>=75?'var(--ok)':r.score>=50?'var(--warn)':'var(--bad)'}" title="AI fit ${r.score}/100 — ${esc(r.score_reason)}"><b>${r.score}</b></div>`:`<button class="scorebtn" data-rate="${esc(r.id)}" title="Rate how well this job fits you (0–100)" aria-label="Rate fit for ${esc(r.title)}">Score</button>`}${r.last_touch?`<div class="comp">Last touch<br><b>${ago(r.last_touch)}</b></div>`:''}</div><select data-st="${esc(r.id)}" data-stage="${r.app_status}">${D.statuses.map(s=>`<option value="${s}" ${s==r.app_status?'selected':''}>${stageName(s)}</option>`).join('')}</select></div>`}
 function renderStats(){
  const R=D.roles.filter(r=>r.app_status!='not_applied'),n=R.length,order=D.statuses.filter(s=>s!='not_applied');
  const resp=R.filter(r=>['recruiter_screen','phone_screen','onsite','offer','rejected'].includes(r.app_status)).length;
@@ -396,12 +465,14 @@ async function upd(id,b){await post('/api/role/'+encodeURIComponent(id),b);toast
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('on'),Math.max(2600,String(m).length*55))}
 async function pollAI(id){const s=await (await fetch('/api/ai/status')).json();$('msg').textContent=s.running?`${s.msg} ${s.total>1?s.done+'/'+s.total:''}`:s.msg;
  if(s.running)setTimeout(()=>pollAI(id),2500);else{await load();if(id&&s.msg.includes('ready'))showDrawer(id)}}
-async function poll(){const s=await (await fetch('/api/sweep/status')).json();$('msg').textContent=s.msg;if(s.running)setTimeout(poll,3000);else{$('sweep').disabled=false;$('sweep').textContent='⟳ Run sweep';load()}}
+async function poll(){const s=await (await fetch('/api/sweep/status')).json();$('msg').textContent=s.msg;if(s.running)setTimeout(poll,3000);else{$('sweep').disabled=false;$('sweep').textContent='Find new jobs';load()}}
 document.addEventListener('click',e=>{
  const mh=e.target.closest('[data-mh]');if(mh){post('/api/mail/handle',{id:+mh.dataset.mh,accept:!!mh.dataset.acc}).then(load);return}
  const n=e.target.closest('[data-v]');if(n){e.preventDefault();view=n.dataset.v;render();return}
  const c=e.target.closest('[data-c]');if(c){filt[c.dataset.c]^=1;render();return}
  const co=e.target.closest('[data-co]');if(co){showCompany(co.dataset.co);return}
+ const ab=e.target.closest('[data-arch]');if(ab){const r=D.roles.find(x=>x.id==ab.dataset.arch);if(r)upd(r.id,r.archived?{archived:0,archived_reason:''}:{archived:1,archived_reason:'archived'});return}
+ const rb=e.target.closest('[data-rate]');if(rb){rb.disabled=true;rb.textContent='Rating…';post('/api/score',{ids:[rb.dataset.rate]}).then(r=>{if(r.msg){toast(r.msg);rb.disabled=false;rb.textContent='Score';return}if(!r.ok){toast('The AI is busy with another job. Try again in a moment.');rb.disabled=false;rb.textContent='Score';return}pollAI()});return}
  if(e.target.closest('[data-st]')||e.target.closest('.drawer'))return;
  const r=e.target.closest('.row,.kc');if(r&&r.dataset.id)showDrawer(r.dataset.id)});
 document.addEventListener('change',e=>{if(e.target.dataset.st)upd(e.target.dataset.st,{app_status:e.target.value})});
@@ -411,9 +482,9 @@ document.addEventListener('dragstart',e=>{const k=e.target.closest('.kc');if(k)e
 document.addEventListener('dragover',e=>{const c=e.target.closest('.col');if(c){e.preventDefault();c.classList.add('over')}});
 document.addEventListener('dragleave',e=>{const c=e.target.closest('.col');if(c)c.classList.remove('over')});
 document.addEventListener('drop',e=>{const c=e.target.closest('.col');if(c){e.preventDefault();upd(e.dataTransfer.getData('id'),{app_status:c.dataset.s})}});
-$('sweep').onclick=async()=>{$('sweep').disabled=true;$('sweep').textContent='Sweeping…';const r=await post('/api/sweep');if(r&&r.need=='search'){$('sweep').disabled=false;$('sweep').textContent='⟳ Run sweep';toast('Choose the jobs you want first');searchOpen(true);return}poll()};
+$('sweep').onclick=async()=>{$('sweep').disabled=true;$('sweep').textContent='Sweeping…';const r=await post('/api/sweep');if(r&&r.need=='search'){$('sweep').disabled=false;$('sweep').textContent='Find new jobs';toast('Choose the jobs you want first');searchOpen(true);return}poll()};
 $('srchbtn').onclick=()=>searchOpen(false);
-$('score').onclick=async()=>{const r=await post('/api/score');if(r.msg){toast(r.msg);return}toast(r.ok?'Rating roles that have no fit score yet (shows as the ring on each row)…':'The AI is busy with another job');pollAI()};
+$('score').onclick=async()=>{const r=await post('/api/score');if(r.msg){toast(r.msg);return}toast(r.ok?'Scoring jobs that have no fit score yet. Each score shows as a ring on its row…':'The AI is busy with another job');pollAI()};
 $('imp').onclick=async()=>{const r=await post('/api/import');toast(r.msg);load()};
 let AP=[];
 const AF=[['title','Job title'],['company','Company'],['location','Location'],['comp','Pay (optional)'],['url','Job link']];
@@ -448,12 +519,13 @@ $('pols').addEventListener('click',async e=>{if(e.target.id=='enrich_dis'){await
  (async function w(){const st=await (await fetch('/api/enrich/status')).json();const m=$('enrich_msg');if(m)m.textContent=st.msg;if(st.running)return setTimeout(w,2000);toast(st.msg);load()})();return}
  if(e.target.id!='hide_out')return;e.target.disabled=true;e.target.textContent='Moving…';const r=await post('/api/location/hide');toast(`Moved ${r.hidden} roles to “Outside my area” (restorable)`);load()});
 const th=localStorage.getItem('jt-theme')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');document.documentElement.dataset.theme=th;
-$('theme').onclick=()=>{const n=document.documentElement.dataset.theme=='dark'?'light':'dark';document.documentElement.dataset.theme=n;try{localStorage.setItem('jt-theme',n)}catch(e){}};
+$('theme').onclick=()=>{const n=document.documentElement.dataset.theme=='dark'?'light':'dark';document.documentElement.dataset.theme=n;themeLbl();try{localStorage.setItem('jt-theme',n)}catch(e){}};const themeLbl=()=>{$('theme').textContent=document.documentElement.dataset.theme=='dark'?'Light mode':'Dark mode'};themeLbl();
 fetch('/api/sweep/status').then(r=>r.json()).then(s=>{if(s.running){$('sweep').disabled=true;poll()}});
 load();
 
 /* ===== icons ===== */
 const SV=p=>`<svg viewBox="0 0 24 24">${p}</svg>`;
+const ARCI=SV('<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>');
 const PINI=SV('<path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>'),MONI=SV('<circle cx="12" cy="12" r="9"/><path d="M14.8 9.2c-.6-.8-1.6-1.2-2.8-1.2-1.6 0-2.8.8-2.8 2s1 1.7 2.8 2 2.8.8 2.8 2-1.2 2-2.8 2c-1.2 0-2.3-.4-2.9-1.2M12 6.5V8m0 8v1.5"/>');
 const ICONS={all:SV('<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/>'),
  new:SV('<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>'),inbox:SV('<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/>'),
@@ -528,7 +600,7 @@ document.addEventListener('click',async e=>{if(e.target.id!='nm_go')return;e.tar
 
 // ---------------- profiles ----------------
 let PF=null;
-async function profLoad(){PF=await (await _fetch('/api/profiles')).json();PROFID=PF.active;const a=PF.profiles.find(p=>p.active);$('profbtn').textContent='👤 Switch profile';$('profchip').textContent='👤 Profile: '+(a?a.name:'?')+(a&&a.pin?' 🔒':'');document.title='Jobby – '+(a?a.name:'');return PF}
+async function profLoad(){PF=await (await _fetch('/api/profiles')).json();PROFID=PF.active;const a=PF.profiles.find(p=>p.active);$('profbtn').textContent='Switch profile';$('profchip').textContent='Profile: '+(a?a.name:'?')+(a&&a.pin?' 🔒':'');document.title='Jobby – '+(a?a.name:'');return PF}
 async function pp(u,b){return (await _fetch(u,{method:'POST',body:JSON.stringify(b||{})})).json()}
 async function profOpen(locked){await profLoad();const a=PF.profiles.find(p=>p.active),ov=$('pfov');ov.classList.add('on');
  if(locked&&a&&!a.unlocked){ov.innerHTML=`<div class="pfbox"><h3 style="margin:0">🔒 ${esc(a.name)} is locked</h3><div class="sub">Enter the PIN to open this profile.</div><input id="pf_pin" type="password" autocomplete="off" placeholder="PIN"><div style="display:flex;gap:8px"><button class="p" id="pf_un">Unlock</button><button id="pf_sw">Use another profile</button></div><div class="sub" id="pf_m"></div></div>`;
