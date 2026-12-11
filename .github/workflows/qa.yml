@@ -1,0 +1,58 @@
+# Automatic QA.
+# - Every pull request and every change to main: the unit tests, then a browser clicks through Jobby on a fresh
+#   install (fake job boards, so it never depends on the internet). Screenshots of every step are attached to the run.
+# - Every Monday morning: checks that the real job sites still answer the way Jobby expects. If one has changed,
+#   the run fails and GitHub emails the repository owner.
+name: QA
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 15 * * 1"     # Mondays 15:00 UTC (7 AM Pacific)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Unit tests
+        run: python -m unittest discover -s tests
+      - name: Install the test browser
+        working-directory: tests/e2e
+        run: npm install --no-audit --no-fund && npx playwright install --with-deps chromium
+      - name: Click through Jobby like a person
+        working-directory: tests/e2e
+        env: { PYTHON: python }
+        run: node --test --test-reporter=spec qa.test.js
+      - name: Save screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-screenshots-${{ matrix.os }}
+          path: tests/e2e/output/
+          if-no-files-found: ignore
+
+  live-sites:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Check the real job sites
+        run: python tests/live_sources_check.py

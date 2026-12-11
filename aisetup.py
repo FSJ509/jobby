@@ -35,15 +35,18 @@ PROBES = [("Ollama", "ollama", "http://localhost:11434"), ("LM Studio", "openai"
           ("llama.cpp server", "openai", "http://localhost:8080/v1"), ("Jan", "openai", "http://localhost:1337/v1")]
 
 def detect():
-    """Local AI servers that are running right now, with the models they report."""
-    found = []
-    for name, mode, url in PROBES:
+    """Local AI servers that are running right now, with the models they report. All four are asked at once and by
+    address (127.0.0.1), because on Windows each "nobody is there" answer can take a second or more, which made the
+    first-run screen slow to appear."""
+    from concurrent.futures import ThreadPoolExecutor
+    def one(p):
+        name, mode, url = p; ask = url.replace("//localhost:", "//127.0.0.1:")
         try:
-            if mode == "ollama": models = [m["name"] for m in _get(url + "/api/tags").get("models", [])]
-            else: models = [m.get("id") for m in _get(url + "/models").get("data", []) if m.get("id")]
-            found.append({"name": name, "mode": mode, "url": url, "models": models})
-        except Exception: pass
-    return found
+            if mode == "ollama": models = [m["name"] for m in _get(ask + "/api/tags").get("models", [])]
+            else: models = [m.get("id") for m in _get(ask + "/models").get("data", []) if m.get("id")]
+            return {"name": name, "mode": mode, "url": url, "models": models}
+        except Exception: return None
+    with ThreadPoolExecutor(len(PROBES)) as ex: return [f for f in ex.map(one, PROBES) if f]
 
 TEST_PROMPT = ('Rewrite "helped with hiring" as one resume bullet. Use only this fact: the candidate filled 12 roles in 2023. '
                'Do not add any other numbers or details. Reply only with JSON like {"bullet": "..."}.')

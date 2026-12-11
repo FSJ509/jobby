@@ -17,3 +17,6 @@ config.json
 *.xlsx
 sourcer-search/companies.txt
 sourcer-search/.starter_added
+tests/live_sources_result.json
+tests/e2e/output/
+tests/e2e/node_modules/
