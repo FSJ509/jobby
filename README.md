@@ -16,13 +16,33 @@ Built with Python's standard library only (no packages to install) and one HTML 
 
 ## Install and start
 
+### The easy way: download the app
+Go to the [latest release](https://github.com/FSJ509/jobby/releases/latest) and download the file for your computer. You don't need to install Python or anything else.
+
+**Windows** (`Jobby-Setup-….exe`)
+1. Double-click the file you downloaded.
+2. Windows may show **"Windows protected your PC"**, because Jobby is new and not yet known to Microsoft. Click **More info**, then **Run anyway**.
+3. Click through the installer. It installs just for you, with no admin password. Jobby opens when it finishes. Next time, open it from the Start menu or the desktop shortcut.
+
+**Mac** (`…-mac-arm64.dmg` for Macs with an Apple chip, most Macs from late 2020 on; `…-mac-intel.dmg` for older Macs. Not sure? Apple menu > About This Mac shows "Chip: Apple…" or "Processor: Intel…".)
+1. Double-click the `.dmg`, then drag **Jobby** onto the **Applications** folder.
+2. Open Jobby from Applications. The first time, macOS says it can't check Jobby for malware, because Jobby isn't registered with Apple. Click **Done** (or **Cancel**).
+3. Open **System Settings > Privacy & Security**, scroll down to the message about Jobby, click **Open Anyway**, and enter your Mac password. (On macOS 14 or older you can instead right-click Jobby in Applications and choose **Open**.) You only do this once.
+
+Jobby keeps your information in your own user folder, not inside the app, so updating or removing the app never deletes it:
+- Windows: `%LOCALAPPDATA%\Jobby` (paste that into the File Explorer address bar)
+- Mac: `~/Library/Application Support/Jobby` (in Finder, Go menu > Go to Folder, and paste it)
+
+To update, download and install the new version over the old one. To uninstall: on Windows use Settings > Apps; on a Mac drag Jobby from Applications to the Trash. To remove your data too, delete the folder above.
+
+### The other way: run it from the code
 **1. Get Python 3.9 or newer** (free, from https://www.python.org/downloads/). On Windows, tick **Add python.exe to PATH** in the installer. On a Mac, open Terminal and type `python3 --version`; if Python is missing, macOS offers to install Apple's developer tools, or you can use the installer from python.org.
 
 **2. Download Jobby.** On the GitHub page click **Code**, then **Download ZIP**, and unzip it somewhere you control, such as `Documents\Jobby`. Keep it out of OneDrive, Dropbox and other synced folders (see SECURITY.md).
 
 **3. Start it.**
 - **Windows:** double-click `start_jobby.bat`.
-- **Mac or Linux:** open Terminal, go to the Jobby folder (`cd` and drag the folder into the window), and run `sh start_jobby.sh`. Then open `http://127.0.0.1:8765` in your browser if it did not open by itself. Mac is untested (see "What has been tested" below).
+- **Mac or Linux:** open Terminal, go to the Jobby folder (`cd` and drag the folder into the window), and run `sh start_jobby.sh`. Then open `http://127.0.0.1:8765` in your browser if it did not open by itself.
 - Or, anywhere: `python app.py` (or `python3 app.py`).
 
 Jobby opens at `http://localhost:8765`: in its own app-style window on Windows when Edge or Chrome is installed, otherwise in your browser. Nothing is sent anywhere when it starts, and it does not search the web until you ask.
@@ -30,23 +50,23 @@ Jobby opens at `http://localhost:8765`: in its own app-style window on Windows w
 **4. First run, in this order:**
 1. **Connect an AI** (a screen appears by itself). Choose **No AI connected** to skip it; most features work without one. You can change this later with the **AI … Set up** button.
 2. **Knowledge** (left menu): click **Choose a file…** and pick your resume (PDF, Word `.docx`, `.txt` or `.md`), or paste the text. You see a preview with one row per job or section and the contact details removed. Untick anything that is not a true fact, and choose whether Jobby uses it as facts, as a writing sample, or both. Scanned PDFs (a picture of a page) and password-protected PDFs cannot be read; use a Word copy or paste the text.
-3. **⚙ Search settings:** type the job titles you want (or pick a quick start), and choose full-time, part-time or contract.
+3. **Search settings:** type the job titles you want (or pick a quick start), and choose full-time, part-time or contract.
 4. **Companies** (left menu): Jobby starts you with about 40 well-known companies. Remove any you don't want, and add your own by name or careers-page link with **Add and check**. Big employers on Workday (Walmart, Target, Nvidia, Capital One and others) can be added by name; for any other Workday company, paste its careers link. The list marks any company Jobby can't read, with the reason.
 5. **Find new jobs.** Or skip steps 3 to 5 and use **+ Add a job** to paste any link or posting.
 
 ## Stopping, updating, backing up, removing
 - **Stop:** click **Quit Jobby** at the bottom of the left menu. Closing the window alone leaves Jobby running quietly in the background.
-- **Update:** quit Jobby, then copy the new files over the old ones. Your `data`, `profiles`, `tailored` and `resume` folders, `profiles.json` and `sourcer-search/companies.txt` hold your information, so do not delete them. The download does not include `companies.txt`, so copying new files over never replaces your company list.
+- **Update** (if you run it from the code): quit Jobby, then copy the new files over the old ones. Your `data`, `profiles`, `tailored` and `resume` folders, `profiles.json` and `sourcer-search/companies.txt` hold your information, so do not delete them. The download does not include `companies.txt`, so copying new files over never replaces your company list.
 - **Back up:** quit Jobby and copy those same folders to a safe place.
 - **Delete one profile:** profile button, then **Delete…** next to that profile. It asks you to type the name (and the PIN if there is one).
 - **Erase the main profile's data but keep Jobby:** profile button, then **Erase all data…** next to the main profile. You type ERASE to confirm; Jobby overwrites and deletes what it stored (jobs, notes, experience, settings, company list, sweep results) and stops.
-- **Erase everything / uninstall:** quit Jobby, then delete the whole Jobby folder. Nothing is installed anywhere else. If you set the email or AI key variables, remove them too (Windows: Start menu, "Edit environment variables for your account"). Deleted files may still exist in backups or synced folders, so see SECURITY.md.
+- **Erase everything / uninstall:** quit Jobby, then delete the whole Jobby folder (for the app, uninstall it and delete the data folder listed above). If you saved an email password, it is in Windows Credential Manager or the Mac Keychain under "Jobby email"; removing email in the Email tab deletes it. If you set an AI key variable, remove them too (Windows: Start menu, "Edit environment variables for your account"). Deleted files may still exist in backups or synced folders, so see SECURITY.md.
 
 ## If something goes wrong
 - **"Python is not installed"** or nothing opens: install Python as above, then run the start file again.
 - **A different page or error appears at localhost:8765:** another program is using that port. Quit it, or quit and restart Jobby.
 - **The AI "Test connection" fails:** the message says what it could not reach. For Ollama, make sure it is running and you have downloaded a model (`ollama pull <model>`).
-- **Email test fails:** use an app password, not your normal one, and set the variable the Email tab names, then quit and reopen Jobby.
+- **Email test fails:** use an app password, not your normal one. Paste it in the Email tab and save again.
 - **You forgot a profile PIN:** there is no recovery. The data is deliberately locked. To get rid of that profile, quit Jobby, delete its folder inside `profiles/`, start Jobby again and use **Delete…** on it (the PIN is no longer asked once the folder is gone).
 
 ## Choosing an AI
@@ -59,7 +79,7 @@ Pick how you want to connect on the first-run screen (button "AI: ... Set up" an
 Jobby never asks for or stores an API key. You give it the name of an environment variable that holds the key. "Test connection" sends one tiny made-up request (none of your data) and tells you in plain words whether it works. "Compare two models" runs the same task on two models side by side.
 
 ## Your search and region
-- **What to look for** is set on the **⚙ Search settings** screen: job-title words to include, words to leave out, full-time / part-time / contract, and remote only. It applies to every part of the sweep.
+- **What to look for** is set on the **Search settings** screen: job-title words to include, words to leave out, full-time / part-time / contract, and remote only. It applies to every part of the sweep.
 - **Part-time and gig work:** company career pages mostly list salaried roles, and many listings do not say whether they are part-time. Jobby can filter on what listings say, but hourly shifts and gig work are mostly posted on sites it does not search (Indeed, Craigslist, local boards, apps). Find them there and use **+ Add a job** to track them.
 - **Companies:** paste Greenhouse, Lever, Ashby or Workday careers links (or plain names for the first three) on the Companies page. Companies with their own custom careers site (for example Google) cannot be watched; use **+ Add a job** for those.
 - An optional location filter (Washington-state remote/hybrid rules) is off by default. Turn it on with `"location_filter": {"enabled": true}` in `data/config.json`, and edit `WA_PLACES` in `locfilter.py` for your area.
@@ -76,9 +96,10 @@ Jobby was built and used on one Windows PC, so please read this before relying o
 - The unit tests in `tests/` (profiles and PINs, secure delete, search settings, company and Workday link parsing). Run them yourself with the command under "Tests".
 - Automated checks on Linux, with no internet connection and simulated job boards: the local-only guard (requests from other websites are refused), a clean install from a fresh copy, search settings, adding and removing companies, and the "Erase all data" flow.
 - Everyday use on the author's Windows PC, including adding real companies on the Companies page.
+- Every app build: the tests run on Windows, Mac and Linux, and each Windows and Mac app is started automatically to check that it opens and serves its page. The email password store is checked on Windows and Mac.
 
 **Not tested, or only partly tested:**
-- **Mac, and real-world use on Linux.** The code is plain Python and should work, but nobody has used it on a Mac, and on Linux only the automated checks above have been run.
+- **Everyday use on a Mac or Linux.** The automated checks above pass there, but no person has used Jobby day to day on a Mac yet.
 - **A full sweep across every source.** Job boards change their formats without warning, so a source can stop working. Jobby says which companies it could and could not read.
 - **Workday links.** The link parser is tested, but only a few real Workday sites have been tried.
 - **Email scan setup.** It follows each provider's published IMAP settings, but has not been tried with every provider listed above.

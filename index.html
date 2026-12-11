@@ -1,5 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Jobby</title><link rel="icon" type="image/svg+xml" href="/icon.svg">
 <style>
+@font-face{font-family:Inter;src:url(/fonts/InterVariable.woff2) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
 :root{--bg:#f4f5f8;--panel:#fff;--panel2:#f9fafb;--bd:#e5e8ee;--tx:#171b26;--mu:#6b7385;--ac:#4f46e5;--acs:#eef0ff;--ok:#16a34a;--warn:#d97706;--bad:#dc2626;--sh:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.06);--shl:0 12px 32px rgba(16,24,40,.18)}
 [data-theme=dark]{--bg:#0e1117;--panel:#161b24;--panel2:#1b212c;--bd:#262d3a;--tx:#e8ebf2;--mu:#8b95a8;--ac:#818cf8;--acs:#232a4a;--sh:0 1px 2px rgba(0,0,0,.4);--shl:0 12px 32px rgba(0,0,0,.55)}
 *{box-sizing:border-box}html,body{height:100%}body{margin:0;font:14px/1.45 Inter,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--tx);display:flex}
@@ -706,19 +707,22 @@ async function emailOpen(){const s=await (await fetch('/api/mail/setup')).json()
  const pre=()=>s.presets.find(p=>p.id==st.pid)||s.presets[0];
  function draw(){const p=pre();
   ov.innerHTML=`<div class="pfbox"><div style="display:flex;align-items:center"><h3 style="margin:0;flex:1">Email setup</h3><button id="em_x">✕</button></div>
-  <div class="pfnote">Jobby reads your mailbox, read-only, to spot application confirmations, interview requests and rejections, and to match them to your roles. It never sends, deletes or moves anything. Your password is never typed into Jobby or saved in its files.</div>
+  <div class="pfnote">Jobby reads your mailbox, read-only, to spot application confirmations, interview requests and rejections, and to match them to your roles. It never sends, deletes or moves anything.</div>
   <div class="lbl">Email provider</div><select id="em_p">${s.presets.map(x=>`<option value="${x.id}" ${x.id==st.pid?'selected':''}>${esc(x.name)}${x.ok?'':' (not supported)'}</option>`).join('')}</select>
   <div class="aires ${p.ok?'good':'bad'}">${esc(p.how)}</div>
   <div class="lbl">Mail server (IMAP)</div><input id="em_h" value="${esc(st.pid=='other'||!p.host?st.host:p.host)}" ${p.host&&st.pid!='other'?'readonly':''} placeholder="imap.yourprovider.com">
   <div class="lbl">Your email address</div><input id="em_u" value="${esc(st.user)}" placeholder="your full email address">
-  <div class="lbl">Name of the ${s.platform=='win32'?'Windows':'environment'} variable that will hold your app password</div><input id="em_e" value="${esc(st.env)}">
-  <div class="pfnote"><b>One-time step:</b> ${s.platform=='win32'?'open PowerShell and run:<br><code>setx '+esc(st.env||'JT_MAIL_PASSWORD')+' "your-app-password"</code><br>Then use Quit Jobby (bottom of the sidebar) and open Jobby again.':'add this line to your shell profile (for example ~/.zshrc or ~/.bashrc):<br><code>export '+esc(st.env||'JT_MAIL_PASSWORD')+'="your-app-password"</code><br>Then open a new terminal, quit Jobby and start it from that terminal.'} ${s.configured?(s.env_set?'<b>The variable is set.</b>':'<b>I cannot see that variable yet.</b>')+(s.legacy_password_in_file?' A password is still stored in config.json from the old setup; once the variable works, delete that line.':''):''}</div>
+  ${s.keychain?`<div class="lbl">App password</div><input id="em_pw" type="password" autocomplete="new-password" placeholder="${s.saved?'Saved. Paste a new one only to change it':'Paste the app password here'}">
+  <div class="pfnote">Saved in ${s.platform=='win32'?'Windows Credential Manager':s.platform=='darwin'?'your Mac Keychain':'your system password store'}, not in Jobby's files. ${s.saved?'<b>A password is saved.</b>':''}${s.legacy_password_in_file?' An older copy is still in config.json; saving here replaces it.':''}</div>`:''}
+  <details ${s.keychain?'':'open'}><summary class="pfnote" style="cursor:pointer">${s.keychain?'Advanced: use an environment variable instead':'Password'}</summary>
+  <div class="lbl" style="margin-top:8px">Name of the ${s.platform=='win32'?'Windows':'environment'} variable that holds your app password</div><input id="em_e" value="${esc(st.env)}">
+  <div class="pfnote">${s.platform=='win32'?'Open PowerShell and run:<br><code>setx '+esc(st.env||'JT_MAIL_PASSWORD')+' "your-app-password"</code><br>Then use Quit Jobby (bottom of the sidebar) and open Jobby again.':'Add this line to your shell profile (for example ~/.zshrc):<br><code>export '+esc(st.env||'JT_MAIL_PASSWORD')+'="your-app-password"</code><br>Then quit Jobby and start it from a new terminal.'} ${s.configured&&!s.saved?(s.env_set?'<b>The variable is set.</b>':'<b>I cannot see that variable yet.</b>'):''}</div></details>
   ${st.res?`<div class="aires ${st.res.ok?'good':'bad'}">${esc(st.res.msg)}</div>`:''}
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="p" id="em_s">Save</button><button id="em_t">Save and test connection</button>${s.configured?'<button id="em_r">Remove email</button>':''}</div></div>`;
-  const read=()=>{st.pid=$('em_p').value;st.host=$('em_h').value.trim();st.user=$('em_u').value.trim();st.env=$('em_e').value.trim()};
+  const read=()=>{st.pid=$('em_p').value;st.host=$('em_h').value.trim();st.user=$('em_u').value.trim();st.env=$('em_e').value.trim();if($('em_pw')&&$('em_pw').value)st.pw=$('em_pw').value};
   $('em_p').onchange=()=>{read();const q=pre();st.host=q.host||'';st.res=null;draw()};
   $('em_x').onclick=()=>{ov.classList.remove('on')};
-  const save=async()=>{read();const q=pre();return post('/api/mail/setup',{host:q.host&&st.pid!='other'?q.host:st.host,user:st.user,password_env:st.env})};
+  const save=async()=>{read();const q=pre();return post('/api/mail/setup',{host:q.host&&st.pid!='other'?q.host:st.host,user:st.user,password_env:st.env,password:st.pw||''}).then(r=>{if(r.ok&&st.pw){st.pw='';s.saved=true}return r})};
   $('em_s').onclick=async()=>{const r=await save();if(!r.ok){st.res=r;draw();return}ov.classList.remove('on');toast('Email settings saved');load()};
   $('em_t').onclick=async()=>{const r=await save();if(!r.ok){st.res=r;draw();return}$('em_t').textContent='Testing…';st.res=await post('/api/mail/test',{});draw()};
   if($('em_r'))$('em_r').onclick=async()=>{if(!confirm('Remove the email connection? Matched email history stays.'))return;await post('/api/mail/setup',{remove:true});ov.classList.remove('on');toast('Email removed');load()}}
