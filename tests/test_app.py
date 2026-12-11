@@ -34,3 +34,29 @@ class ResumeImportTests(unittest.TestCase):
         kinds = [i.get("kind") for i in r["items"]]
         self.assertIn("skill", kinds)
         self.assertNotIn("Boolean", " ".join(str(i) for i in r["items"] if i.get("kind") == "experience"))
+
+class StepsTests(unittest.TestCase):
+    def setUp(self):
+        import steps; self.S = steps
+    def test_defaults_when_nothing_saved(self):
+        self.assertEqual(self.S.keys({})[0], "not_applied"); self.assertEqual(len(self.S.load({"steps": "junk"})), 9)
+    def test_rename_add_delete(self):
+        new, moves, bad = self.S.update(self.S.DEFAULT, [{"key": "not_applied", "label": "Saved"}, {"key": "applied", "label": "Applied"},
+                                                          {"label": "Take-home task"}, {"key": "offer", "label": "Offer"}])
+        self.assertIsNone(bad)
+        self.assertEqual(new[0], ("not_applied", "Saved")); self.assertEqual(new[2], ("s_take_home_task", "Take-home task"))
+        self.assertEqual(moves["recruiter_screen"], "applied"); self.assertEqual(moves["withdrawn"], "offer")
+    def test_refusals(self):
+        D = self.S.DEFAULT
+        self.assertIsNotNone(self.S.update(D, [{"key": "applied", "label": "Applied"}])[2])                   # Not applied must stay first
+        self.assertIsNotNone(self.S.update(D, [{"key": "not_applied", "label": "A"}, {"label": "a"}])[2])     # duplicate names
+        self.assertIsNotNone(self.S.update(D, [{"key": "not_applied", "label": ""}])[2])
+        self.assertIsNotNone(self.S.update(D, [{"key": "not_applied", "label": "x"}, {"key": "bogus", "label": "y"}])[2])
+        self.assertIsNotNone(self.S.update(D, [{"key": "not_applied", "label": "x" * 41}])[2])
+    def test_restoring_an_original_step_keeps_its_key(self):
+        cut, _, _ = self.S.update(self.S.DEFAULT, [{"key": "not_applied", "label": "Not applied"}])
+        back, _, bad = self.S.update(cut, [{"key": "not_applied", "label": "Not applied"}, {"key": "applied", "label": "Applied"}])
+        self.assertIsNone(bad); self.assertEqual(back[1][0], "applied")
+    def test_saved_steps_are_used(self):
+        conf = {"steps": [{"key": "not_applied", "label": "Saved"}, {"key": "s_x", "label": "X"}]}
+        self.assertEqual(self.S.keys(conf), ["not_applied", "s_x"])

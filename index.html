@@ -170,7 +170,7 @@ const _fetch=window.fetch.bind(window);
 window.fetch=async(u,o={})=>{const api=typeof u=='string'&&u.startsWith('/api/')&&!u.startsWith('/api/profiles');
  if(api&&PROFID)o={...o,headers:{...(o.headers||{}),'X-Profile':PROFID}};
  const r=await _fetch(u,o);if(api&&r.status==423)profOpen(true);else if(api&&r.status==409)location.reload();return r};
-const FKEY='jobby.filters';let FL=Object.assign({within:'',company:'',loc:''},JSON.parse(localStorage.getItem(FKEY)||'{}'));const saveFL=()=>localStorage.setItem(FKEY,JSON.stringify({...FL,sort:$('sort').value}));
+const FKEY='jobby.filters';let FL=Object.assign({within:'',company:'',loc:'',step:''},JSON.parse(localStorage.getItem(FKEY)||'{}'));const saveFL=()=>localStorage.setItem(FKEY,JSON.stringify({...FL,sort:$('sort').value}));
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.slice(0,10).split('-');return MON[+m-1]+' '+(+dd)+(D.today&&y!=D.today.slice(0,4)?', '+y:'')};
 const postedOn=r=>r.posted_on||'';
@@ -186,12 +186,12 @@ const due=r=>r.followup&&r.followup<=D.today&&!['rejected','withdrawn','offer'].
 const col=n=>{let h=0;for(const c of n)h=(h*31+c.charCodeAt(0))%360;return `hsl(${h} 55% 45%)`};
 const ago=d=>{if(!d)return'';const n=Math.round((new Date(D.today+'T12:00:00')-new Date(d.slice(0,10)+'T12:00:00'))/864e5);return n<=0?'today':n==1?'yesterday':n+' days ago'};
 const stageCls=s=>s=='not_applied'?'':s=='applied'?'i':s=='rejected'||s=='withdrawn'?'r':'g';
-const stageName=s=>s=='not_applied'?'Not applied':lbl(s);
+const stageName=s=>esc((D.step_labels||{})[s]||(s=='not_applied'?'Not applied':lbl(s)));
 const aiDraft=r=>r.folder&&/LocalDraft/.test(r.folder);
 const VIEWS={all:['All roles',r=>!r.archived],new:['New today',r=>!r.archived&&isNew(r)],
  inbox:['To apply',r=>!r.archived&&!closed(r)&&r.app_status=='not_applied'],
  pipeline:['Pipeline',r=>!r.archived&&r.app_status!='not_applied'],followup:['Follow-ups',r=>!r.archived&&due(r)],
- closed:['Closed / unverified',r=>!r.archived&&closed(r)],rejected:['Rejected / withdrawn',r=>!r.archived&&['rejected','withdrawn'].includes(r.app_status)],archived:['Not a fit',r=>r.archived&&r.app_status=='not_applied'&&r.archived_reason!='outside location'],
+ closed:['Closed / unverified',r=>!r.archived&&closed(r)],rejected:['Rejected / withdrawn',r=>!r.archived&&['rejected','withdrawn'].includes(r.app_status)],archived:['Archived',r=>r.archived&&r.archived_reason!='outside location'],
  outside:['Outside my area',r=>r.archived&&r.archived_reason=='outside location']};
 const SPECIAL={companies:'Companies',kb:'Knowledge',stats:'Stats',mail:'Email'};
 async function load(){const J=await (await fetch('/api/roles')).json();if(J.error)return;D=Object.assign({events:[],company_notes:{},mail:[],policies:[],cfg:{}},J);if(!D.cfg||!('model' in D.cfg))toast('Old server still running - end pythonw.exe in Task Manager and relaunch');render();if(open_)showDrawer(open_);if(openCo)showCompany(openCo)}
@@ -201,6 +201,7 @@ function filtered(){const q=$('q').value.toLowerCase(),so=$('sort').value;
  const tiers=['A','B','C'].filter(t=>filt[t]);if(tiers.length)L=L.filter(r=>tiers.includes(r.tier));
  if(FL.within){const c=new Date(D.today+'T12:00:00');c.setDate(c.getDate()-(+FL.within));const cut=c.toISOString().slice(0,10);L=L.filter(r=>postedOn(r)&&postedOn(r)>=cut)}
  if(FL.company)L=L.filter(r=>r.company==FL.company);
+ if(FL.step&&D.statuses.includes(FL.step))L=L.filter(r=>r.app_status==FL.step);
  if(FL.loc){const w=FL.loc.toLowerCase();L=L.filter(r=>((r.remote_status||'')+' '+(r.work_type||'')+' '+JSON.stringify(r.facts||{})).toLowerCase().includes(w))}
  const byDate=(k,dir)=>(a,b)=>{const x=k(a),y=k(b);if(!x&&!y)return 0;if(!x)return 1;if(!y)return -1;return dir*y.localeCompare(x)};
  if(so=='posted')return L.sort((a,b)=>byDate(postedOn,1)(a,b)||a.company.localeCompare(b.company));
@@ -215,22 +216,24 @@ function render(){
  const special=!VIEWS[view];
  $('chips').style.display=$('sort').style.display=$('stats').style.display=$('fbar').style.display=special?'none':'';
  if(!special){const cos=[...new Set(D.roles.filter(VIEWS[view][1]).map(r=>r.company))].sort((a,b)=>a.localeCompare(b));if(FL.company&&!cos.includes(FL.company))cos.unshift(FL.company);
-  const any=FL.within||FL.company||FL.loc;
+  const any=FL.within||FL.company||FL.loc||FL.step;const inView=D.roles.filter(VIEWS[view][1]);
   $('fbar').innerHTML=`<span>Posted</span><select id="f_within" aria-label="Posted within"><option value="">any time</option>${[[1,'in the last day'],[3,'in the last 3 days'],[7,'in the last week'],[14,'in the last 2 weeks'],[30,'in the last month']].map(([v,t])=>`<option value="${v}" ${FL.within==v?'selected':''}>${t}</option>`).join('')}</select>
   <span>Company</span><select id="f_co" aria-label="Company"><option value="">all companies</option>${cos.map(c=>`<option ${c==FL.company?'selected':''}>${esc(c)}</option>`).join('')}</select>
+  <span>Step</span><select id="f_step" aria-label="Step"><option value="">all steps</option>${D.statuses.map(k=>`<option value="${esc(k)}" ${FL.step==k?'selected':''}>${stageName(k)} (${inView.filter(r=>r.app_status==k).length})</option>`).join('')}</select><button id="f_steps" style="font-size:12px;padding:3px 10px">Edit my steps</button>
   <span>Location</span><input id="f_loc" placeholder="e.g. remote, Seattle" value="${esc(FL.loc)}" aria-label="Location contains">
   ${any?'<button id="f_clear" style="font-size:12px;padding:3px 10px">Clear filters</button>':''}<span id="f_n"></span>`;
   $('f_within').onchange=e=>{FL.within=e.target.value;saveFL();render()};$('f_co').onchange=e=>{FL.company=e.target.value;saveFL();render()};
   $('f_loc').onchange=e=>{FL.loc=e.target.value.trim();saveFL();render()};
-  if($('f_clear'))$('f_clear').onclick=()=>{FL={within:'',company:'',loc:''};saveFL();render()};}
+  $('f_step').onchange=e=>{FL.step=e.target.value;saveFL();render()};$('f_steps').onclick=()=>stepsOpen();
+  if($('f_clear'))$('f_clear').onclick=()=>{FL={within:'',company:'',loc:'',step:''};saveFL();render()};}
  $('chips').innerHTML=['remote','hybrid','contract','boards','missing','A','B','C'].map(k=>`<span class="chip ${filt[k]?'on':''}" data-c="${k}">${k=='missing'?'Missing details':k.length>1?lbl(k):'Tier '+k}</span>`).join(' ');
  const A=D.roles.filter(r=>!r.archived);
  $('stats').innerHTML=[['New today',A.filter(isNew).length,'new'],['Open to apply',A.filter(r=>!closed(r)&&r.app_status=='not_applied').length,'inbox'],['In pipeline',A.filter(r=>r.app_status!='not_applied').length,'pipeline'],['Follow-ups due',A.filter(due).length,'followup'],['Possibly closed',A.filter(closed).length,'closed']].map(s=>`<div class="stat" data-v="${s[2]}"><b>${s[1]}</b><span>${s[0]}</span></div>`).join('');
  $('pols').innerHTML=special?'':(!special&&D.enrich_pending>(D.enrich_dismissed||0)&&['all','new','inbox'].includes(view)?`<div class="banner" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span><b>${D.enrich_pending}</b> roles have details I have not found yet${Object.entries(D.enrich_kinds||{}).length?': '+Object.entries(D.enrich_kinds).map(([k,n])=>`<b>${n}</b> ${esc(k.toLowerCase())}`).join(' · '):''}. The roles are marked below; use the “Missing details” filter to see them.</span><button class="p" id="enrich_go">Dig deeper</button><button id="enrich_dis">Dismiss</button><span class="sub" id="enrich_msg"></span></div>`:'')+(!special&&D.outside_count&&['all','new','inbox'].includes(view)?`<div class="banner" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span><b>${D.outside_count}</b> roles from your sweeps are outside remote / Washington.</span><button class="p" id="hide_out">Move them to “Outside my area”</button></div>`:'');
  if(view=='kb')return renderKB();if(view=='stats')return renderStats();if(view=='companies')return renderCompanies();if(view=='mail')return renderMail();
- const L=filtered();if($('f_n'))$('f_n').textContent=(FL.within||FL.company||FL.loc)?`Showing ${L.length} of ${D.roles.filter(VIEWS[view][1]).length}`:'';
+ const L=filtered();if($('f_n'))$('f_n').textContent=(FL.within||FL.company||FL.loc||FL.step)?`Showing ${L.length} of ${D.roles.filter(VIEWS[view][1]).length}`:'';
  if(view=='pipeline'){const sts=D.statuses.filter(s=>s!='not_applied');
-  $('main').innerHTML=`<div class="board">${sts.map(s=>`<div class="col" data-s="${s}"><h4>${lbl(s)}<span>${L.filter(r=>r.app_status==s).length}</span></h4>${L.filter(r=>r.app_status==s).map(r=>`<div class="kc" draggable="true" data-id="${esc(r.id)}"><div class="ti">${esc(r.title)}</div><div class="sub">${esc(r.company)} <span class="tier t${r.tier}">${r.tier}</span>${r.followup?`<span class="pill ${due(r)?'w':''}">↻ ${r.followup}</span>`:''}</div></div>`).join('')}</div>`).join('')}</div>`;return}
+  $('main').innerHTML=`<div class="board">${sts.map(s=>`<div class="col" data-s="${s}"><h4>${stageName(s)}<span>${L.filter(r=>r.app_status==s).length}</span></h4>${L.filter(r=>r.app_status==s).map(r=>`<div class="kc" draggable="true" data-id="${esc(r.id)}"><div class="ti">${esc(r.title)}</div><div class="sub">${esc(r.company)} <span class="tier t${r.tier}">${r.tier}</span>${r.followup?`<span class="pill ${due(r)?'w':''}">↻ ${r.followup}</span>`:''}</div></div>`).join('')}</div>`).join('')}</div>`;return}
  $('main').innerHTML=L.map(row).join('')||(D.roles.length?'<div class="empty">Nothing matches here. Try clearing the search or the filters above.</div>':`<div class="card welcome"><h3>Welcome to Jobby</h3><div class="sub">Three steps get you going. Everything stays on this computer.</div><ol><li><b>Add your experience.</b> Open <a href="#" data-v="kb">Knowledge</a> and import your resume (a PDF, Word or text file, or paste it). Jobby only ever words things from facts you gave it.</li><li><b>Find jobs.</b> Click <b>⚙ Search settings</b> and choose the job titles you want, add companies on the <a href="#" data-v="companies">Companies</a> page, then click <b>Run sweep</b>. Or click <b>+ Add a job</b> and paste any link or posting.</li><li><b>Optional: connect an AI</b> with the <b>AI … Set up</b> button. Most features work without one.</li></ol></div>`)}
 function polOf(r){return D.policies.find(p=>String(r.company||'').toLowerCase().includes(p.company.toLowerCase()))}
 function polText(p){return `${esc(p.company)} limits you to ${p.max_apps} applications per ${p.window_months} months. You have used ${p.used}.`}
@@ -247,7 +250,7 @@ function row(r){const t=T(r),p=[];
  {const pl=polOf(r);if(pl)p.push(`<span class="pill w" title="${polText(pl)}">⚠ Limit ${pl.used}/${pl.max_apps} per ${pl.window_months} mo</span>`)}if(r.flag)p.push('<span class="pill w">⚑ Flag</span>');if(r.folder)p.push(`<span class="pill g">${aiDraft(r)?'AI draft':'✓ Tailored'}</span>`);if(due(r))p.push('<span class="pill w">Follow-up due</span>');
  return `<div class="row ${r.archived?'arch':''}" data-id="${esc(r.id)}"><div class="av" style="background:${col(r.company)}">${esc(r.company[0].toUpperCase())}</div>
  <div><div class="ti">${esc(r.title)}</div><div class="sub"><span class="tier t${r.tier}">${r.tier}</span><span>${esc(r.company)}</span>${p.join('')}${postedOn(r)?`<span class="dt" title="Posted ${esc(postedOn(r))}${r.updated_on?' · updated '+esc(r.updated_on):''}">Posted ${fmtD(postedOn(r))}${r.updated_on&&r.updated_on!=postedOn(r)?' · Updated '+fmtD(r.updated_on):''}</span>`:''}</div>${factsLine(r)}</div>
- <div class="meta">${r.score!=null?`<div class="ring" style="--v:${r.score};--c:${r.score>=75?'var(--ok)':r.score>=50?'var(--warn)':'var(--bad)'}" title="AI fit ${r.score}/100 — ${esc(r.score_reason)}"><b>${r.score}</b></div>`:''}<div class="comp">${r.last_touch?`Last touch<br><b>${ago(r.last_touch)}</b>`:`<span style="opacity:.7">No contact yet</span>`}</div></div><select data-st="${esc(r.id)}" data-stage="${r.app_status}">${D.statuses.map(s=>`<option value="${s}" ${s==r.app_status?'selected':''}>${lbl(s)}</option>`).join('')}</select></div>`}
+ <div class="meta">${r.score!=null?`<div class="ring" style="--v:${r.score};--c:${r.score>=75?'var(--ok)':r.score>=50?'var(--warn)':'var(--bad)'}" title="AI fit ${r.score}/100 — ${esc(r.score_reason)}"><b>${r.score}</b></div>`:''}<div class="comp">${r.last_touch?`Last touch<br><b>${ago(r.last_touch)}</b>`:`<span style="opacity:.7">No contact yet</span>`}</div></div><select data-st="${esc(r.id)}" data-stage="${r.app_status}">${D.statuses.map(s=>`<option value="${s}" ${s==r.app_status?'selected':''}>${stageName(s)}</option>`).join('')}</select></div>`}
 function renderStats(){
  const R=D.roles.filter(r=>r.app_status!='not_applied'),n=R.length,order=D.statuses.filter(s=>s!='not_applied');
  const resp=R.filter(r=>['recruiter_screen','phone_screen','onsite','offer','rejected'].includes(r.app_status)).length;
@@ -259,7 +262,7 @@ function renderStats(){
  const avg=Object.entries(st).map(([s,a])=>[s,a.reduce((x,y)=>x+y,0)/a.length,a.length]);
  const src={};D.roles.forEach(r=>{const k=String(r.source).replace(/^old-board:.*/,'old board');src[k]=(src[k]||0)+1});const sm=Math.max(...Object.values(src),1);
  $('main').innerHTML=`<div class="g3"><div class="card"><h4>Applications</h4><div style="font-size:30px;font-weight:700">${n}</div><div class="sub">${n?Math.round(100*resp/n):0}% have moved past “applied” (${resp} of ${n})</div></div>
- <div class="card"><h4>Funnel (current stage)</h4><div class="bars">${order.map(s=>`<div class="bar"><span>${lbl(s)}</span><i style="width:${100*by(s)/mx}%"></i><b>${by(s)}</b></div>`).join('')}</div></div>
+ <div class="card"><h4>Funnel (current stage)</h4><div class="bars">${order.map(s=>`<div class="bar"><span>${stageName(s)}</span><i style="width:${100*by(s)/mx}%"></i><b>${by(s)}</b></div>`).join('')}</div></div>
  <div class="card"><h4>Applications per week</h4>${weeks.length?`<div class="wk">${weeks.map(k=>`<div><i style="height:${100*wk[k]/wm}px"></i>${wk[k]}<br>${k.slice(5)}</div>`).join('')}</div>`:'<div class="sub">No dated applications yet.</div>'}</div>
  <div class="card"><h4>Average days in stage</h4>${avg.length?`<div class="bars">${avg.map(a=>`<div class="bar"><span>${lbl(a[0])}</span><i style="width:${Math.min(100,a[1]*5)}%"></i><b>${a[1].toFixed(1)}d</b></div>`).join('')}</div>`:'<div class="sub">Builds up as you move roles through stages.</div>'}</div>
  <div class="card"><h4>Where roles came from</h4><div class="bars">${Object.entries(src).map(([k,v])=>`<div class="bar"><span>${esc(k)}</span><i style="width:${100*v/sm}%"></i><b>${v}</b></div>`).join('')}</div></div></div>`}
@@ -281,7 +284,7 @@ function renderMail(){
  $('main').innerHTML=`<div style="margin-bottom:12px"><button class="p" id="mcheck">Scan email now</button> <button id="msetup">${D.imap?'Email settings':'Set up email'}</button> <span class="sub" id="mmsg">${esc(D.last_mail_scan?'Last scan '+D.last_mail_scan.replace('T',' ')+' — '+(D.last_mail_msg||''):(D.imap?'Never scanned.':'Email is not set up yet. Click Set up email.'))}</span></div><div id="munm"></div>`+
  (D.mail.length?`<div class="mbar"><label><input type="checkbox" id="mall" class="mk"> Select all (${D.mail.length})</label><span class="sub" id="mcount">0 selected</span><button class="p" id="mapply" disabled>Apply status to selected</button><button id="mdis" disabled>Dismiss selected</button><button id="mclr" disabled>Clear</button></div>`:'')+
  (D.mail.map(m=>`<div class="card mailrow"><input type="checkbox" class="mk mrow" data-id="${m.id}" aria-label="Select this email"><div><div class="ti">${esc(m.subject)}</div><div class="sub">${esc(m.sender)} · ${esc(m.company||'')} — ${esc(m.title||'')} · ${esc((m.at_iso||'').slice(0,10))}</div>
- <div class="sub">Suggestion: <span class="pill ${m.suggestion=='rejected'?'r':'g'}">${m.suggestion=='reply'?'reply received':lbl(m.suggestion)}</span></div></div>
+ <div class="sub">Suggestion: <span class="pill ${m.suggestion=='rejected'?'r':'g'}">${m.suggestion=='reply'?'reply received':stageName(m.suggestion)}</span></div></div>
  <div><button data-mh="${m.id}" data-acc="1">Apply status</button> <button data-mh="${m.id}">Dismiss</button></div></div>`).join('')||'<div class="empty">No pending email suggestions.</div>');
  const rows=()=>[...document.querySelectorAll('.mrow')],sel=()=>rows().filter(x=>x.checked).map(x=>+x.dataset.id);
  const sync=()=>{const n=sel().length,t=rows().length;if($('mcount'))$('mcount').textContent=n+' selected';['mapply','mdis','mclr'].forEach(i=>{if($(i))$(i).disabled=!n});if($('mall')){$('mall').checked=t>0&&n==t;$('mall').indeterminate=n>0&&n<t}};
@@ -300,11 +303,11 @@ function showDrawer(id){const r=D.roles.find(x=>x.id==id);if(!r)return;open_=id;
  <div class="grid2"><div><div class="lbl">Comp</div>${esc(r.comp||'—')}</div><div><div class="lbl">Posted</div>${postedOn(r)?fmtD(postedOn(r))+' <span class="sub">('+ago(postedOn(r))+')</span>':esc(r.posted||'Not reported')}</div></div>
  <div class="grid2"><div><div class="lbl">Last updated by the company</div>${r.updated_on?fmtD(r.updated_on)+' <span class="sub">('+ago(r.updated_on)+')</span>':'<span class="sub">Not reported by this job site</span>'}</div><div><div class="lbl">First seen by Jobby</div>${r.first_seen?fmtD(r.first_seen):'—'}</div></div>
  ${polOf(r)?`<div class="banner">${polText(polOf(r))}</div>`:''}<div><div class="lbl">Where &amp; how</div>${factsLine(r)}${(r.missing||[]).length?`<div class="sub" style="margin-top:6px">Details not found yet: ${r.missing.map(esc).join(', ')}</div>`:''}<div class="sub" style="margin-top:6px">${esc(r.remote_status||'')}</div></div>${r.flag?`<div class="flagbox">⚑ ${esc(r.flag)}</div>`:''}
- <div class="grid2"><div><div class="lbl">Status</div><select id="ds">${D.statuses.map(s=>`<option value="${s}" ${s==r.app_status?'selected':''}>${lbl(s)}</option>`).join('')}</select></div>
+ <div class="grid2"><div><div class="lbl">Status</div><select id="ds">${D.statuses.map(s=>`<option value="${s}" ${s==r.app_status?'selected':''}>${stageName(s)}</option>`).join('')}</select></div>
  <div><div class="lbl">Follow-up</div><input type="date" id="df" value="${r.followup||''}"></div></div>
  <div><div class="lbl">Interview / call time</div><div class="grid2"><input type="datetime-local" id="de" value="${r.event_at||''}"><button id="dcal">📅 Add to calendar</button></div></div>
  <div><div class="lbl">Notes</div><textarea id="dn" placeholder="Recruiter name, interview notes, referral…">${esc(r.notes||'')}</textarea></div>
- <div style="display:flex;gap:8px;flex-wrap:wrap">${/^https?:/i.test(r.apply_url||r.url||'')?`<a href="${esc(r.apply_url||r.url)}" target="_blank"><button class="p">Open posting ↗</button></a>`:''}<button class="p" id="dmv">🎯 Match view</button><button id="dsc">★ Score</button>${r.folder&&!aiDraft(r)?'<button id="dof">Open resume folder</button>':''}${r.archived?'<button id="dar">Restore</button>':r.app_status=='not_applied'?'<button id="dar" title="A role you decided is not right for you">Not a fit</button>':['rejected','withdrawn','offer'].includes(r.app_status)?'':'<button id="dar" title="You applied, then pulled out">Withdraw application</button>'}</div>
+ <div style="display:flex;gap:8px;flex-wrap:wrap">${/^https?:/i.test(r.apply_url||r.url||'')?`<a href="${esc(r.apply_url||r.url)}" target="_blank"><button class="p">Open posting ↗</button></a>`:''}<button class="p" id="dmv">🎯 Match view</button><button id="dsc">★ Score</button>${r.folder&&!aiDraft(r)?'<button id="dof">Open resume folder</button>':''}${r.archived?'<button id="dar">Restore from archive</button>':'<button id="dar" title="Hide this job from your lists. You can restore it from Archived any time.">Archive</button>'}</div>
  <div id="draftbox" class="card" style="margin:0"><div class="sub">Loading resume &amp; cover letter tools…</div></div>
  <div class="grid2"><div><div class="lbl">Stage</div><span class="pill ${stageCls(r.app_status)}">${stageName(r.app_status)}</span></div><div><div class="lbl">Last touch</div>${r.last_touch?esc(r.last_touch)+' ('+ago(r.last_touch)+')':'—'}${r.last_email?'<div class="sub">Last email '+esc(r.last_email)+'</div>':''}</div></div>
  <div class="sub">Verified ${esc(r.last_verified||'?')} · ${r.folder?'Folder: '+esc(r.folder):'No tailored resume yet'}</div>`;
@@ -313,7 +316,7 @@ function showDrawer(id){const r=D.roles.find(x=>x.id==id);if(!r)return;open_=id;
  $('dco').onclick=e=>{e.preventDefault();showCompany(r.company)};
  $('dcal').onclick=()=>{if(!r.event_at&&!r.followup)return toast('Set a follow-up date or interview time first');location.href='/api/ics/'+encodeURIComponent(id)};
  $('dt').onclick=()=>{const n=prompt('Tier (A/B/C/D/U):',r.tier);if(n&&'ABCDU'.includes(n.toUpperCase()))upd(id,{tier:n.toUpperCase()})};
- if($('dar'))$('dar').onclick=()=>{if(r.archived)upd(id,{archived:0,archived_reason:''});else if(r.app_status=='not_applied')upd(id,{archived:1,archived_reason:'Not a fit'});else upd(id,{app_status:'withdrawn'});closeD()};
+ if($('dar'))$('dar').onclick=()=>{if(r.archived)upd(id,{archived:0,archived_reason:''});else upd(id,{archived:1,archived_reason:'archived'});closeD()};
  $('dmv').onclick=()=>openMV(id);$('dsc').onclick=async()=>{await post('/api/score',{ids:[id]});toast('Scoring…');pollAI()};
  if($('dof'))$('dof').onclick=async()=>{const x=await post('/api/open',{folder:r.folder});if(!x.ok)toast('Folder not found')};
  refreshWS(id)}
@@ -567,6 +570,26 @@ profLoad().then(p=>{const a=p.profiles.find(x=>x.active);if(a&&!a.unlocked)profO
 // ---------------- AI setup ----------------
 let SU=null;
 const AIMODE={ollama:'Ollama',openai:'OpenAI-compatible',anthropic:'Anthropic',manual:'Manual copy and paste'};
+function stepsOpen(){const ov=$('pfov');let rows=D.statuses.map(k=>({key:k,label:(D.step_labels||{})[k]||lbl(k)})),msg='';
+ const count=k=>D.roles.filter(r=>r.app_status==k).length;
+ const draw=()=>{ov.innerHTML=`<div class="pfbox"><div style="display:flex;align-items:center"><h3 style="margin:0;flex:1">My interview steps</h3><button id="st_x" aria-label="Close">✕</button></div>
+  <div class="pfnote">Rename a step by typing over it, add your own, or delete ones you don't use. Deleting a step moves its jobs to the step above it. “${esc(rows[0].label)}” always stays first.</div>
+  ${rows.map((r,i)=>`<div style="display:flex;gap:8px;align-items:center;margin:6px 0"><span class="sub" style="width:20px;text-align:right">${i+1}</span><input data-sl="${i}" value="${esc(r.label)}" maxlength="40" aria-label="Step ${i+1} name" style="flex:1"><span class="sub" style="width:64px">${r.key?count(r.key):0} jobs</span>${i>0?`<button data-up="${i}" aria-label="Move up" title="Move up">↑</button><button data-del="${i}" aria-label="Delete ${esc(r.label)}">Delete</button>`:'<span style="width:118px"></span>'}</div>`).join('')}
+  <div style="display:flex;gap:8px;margin-top:10px"><input id="st_new" placeholder="New step, e.g. Take-home task" maxlength="40" style="flex:1"><button id="st_add">Add step</button></div>
+  ${msg?`<div class="aires bad">${esc(msg)}</div>`:''}
+  <div style="display:flex;gap:8px;margin-top:12px"><button class="p" id="st_save">Save steps</button><button id="st_reset" title="Go back to Jobby's original steps">Use the original steps</button></div></div>`;
+  ov.querySelectorAll('[data-sl]').forEach(e=>e.oninput=()=>{rows[+e.dataset.sl].label=e.value});
+  ov.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{rows.splice(+b.dataset.del,1);draw()});
+  ov.querySelectorAll('[data-up]').forEach(b=>b.onclick=()=>{const i=+b.dataset.up;if(i>1){[rows[i-1],rows[i]]=[rows[i],rows[i-1]];draw()}});
+  $('st_add').onclick=()=>{const v=$('st_new').value.trim();if(!v)return;const at=rows.findIndex(r=>r.key=='offer');rows.splice(at<0?rows.length:at,0,{label:v});draw();$('st_new').focus()};
+  $('st_new').onkeydown=e=>{if(e.key=='Enter')$('st_add').click()};
+  $('st_x').onclick=()=>ov.classList.remove('on');
+  $('st_reset').onclick=()=>{rows=[['not_applied','Not applied'],['applied','Applied'],['resume_review','Resume review'],['recruiter_screen','Recruiter screen'],['phone_screen','Phone screen'],['onsite','Onsite'],['offer','Offer'],['rejected','Rejected'],['withdrawn','Withdrawn']].map(([key,label])=>({key,label}));draw()};
+  $('st_save').onclick=async()=>{const gone=D.statuses.filter(k=>!rows.some(r=>r.key==k)&&count(k));
+   if(gone.length&&!await ask(`${gone.map(k=>count(k)+' job'+(count(k)==1?'':'s')+' in “'+((D.step_labels||{})[k]||lbl(k))+'”').join(', ')} will move to the step above. Continue?`,{ok:'Save steps',noinput:true}))return;
+   const r=await post('/api/steps',{steps:rows});if(!r.ok){msg=r.msg||'Could not save';draw();return}
+   ov.classList.remove('on');if(FL.step&&!rows.some(x=>x.key==FL.step)){FL.step='';saveFL()}toast('Steps saved');load()}};
+ ov.classList.add('on');draw()}
 async function aiChip(){try{const s=await (await fetch('/api/ai/setup')).json();SU=s;const c=s.conf||{};$('aichip').textContent='AI: '+(c.mode=='manual'?'manual':(c.model||'not set')+' ('+(AIMODE[c.mode]||c.mode)+')')+' · Set up';return s}catch(e){}}
 async function aiOpen(first){const s=SU&&!first?SU:await aiChip();if(!s)return;const ov=$('pfov');ov.classList.add('on');
  const d0=s.detected.find(x=>x.mode=='ollama'),t0=(s.suggest.tiers||[]).find(t=>t.id==s.tier)||{models:[]};const st={mode:s.conf.mode||'ollama',model:s.needs_setup?((d0&&d0.models[0])||t0.models[0]||''):(s.conf.model||''),url:s.conf.url||'',env:s.conf.api_key_env||'',tier:s.tier,res:null};

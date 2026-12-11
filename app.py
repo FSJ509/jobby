@@ -7,7 +7,7 @@ from email.header import decode_header
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 import workshop, job_alerts, smart_add, locfilter, jobfacts, searchprefs, dates
-import resumeimport
+import resumeimport, steps
 from watchlist import SLUG_OK, parse_company_input, drop_slugs, workday_lines, workday_lookup
 
 HERE = Path(__file__).parent
@@ -45,7 +45,7 @@ def clean_edits(b):
     for k, v in b.items():
         if k not in EDITABLE: continue
         if k == "tier" and v not in ("A", "B", "C", "U"): return {}, "Tier must be A, B, C or U."
-        if k == "app_status" and v not in STATUSES: return {}, "Unknown status."
+        if k == "app_status" and v not in steps.keys(cfg()): return {}, "That step no longer exists. Reload Jobby."
         if k == "posting_status" and v not in ("open", "closed", "possibly_closed", "unable_to_verify"): return {}, "Unknown posting status."
         if k in ("archived", "tailor_requested"):
             if v not in (0, 1, True, False): return {}, f"{k} must be on or off."
@@ -689,7 +689,7 @@ def roles_json():
     try: dismissed = int(meta_get("enrich_dismissed") or 0)
     except Exception: dismissed = 0
     return {"outside_count": outside, "enrich_pending": pending, "enrich_kinds": pend_kinds, "enrich_dismissed": dismissed, "roles": out, "policies": pol, "events": ev, "company_notes": cn, "mail": mail, "today": date.today().isoformat(),
-            "statuses": STATUSES, "last_sweep": meta_get("last_sweep"), "last_mail_scan": meta_get("last_mail_scan"), "last_mail_msg": meta_get("last_mail_msg"), "cfg": {k: v for k, v in cfg().items() if k != "imap"}, "imap": bool(cfg().get("imap"))}
+            "statuses": steps.keys(cfg()), "step_labels": dict(steps.load(cfg())), "last_sweep": meta_get("last_sweep"), "last_mail_scan": meta_get("last_mail_scan"), "last_mail_msg": meta_get("last_mail_msg"), "cfg": {k: v for k, v in cfg().items() if k != "imap"}, "imap": bool(cfg().get("imap"))}
 
 def ics(rid):
     c = db(); r = c.execute("SELECT * FROM roles WHERE id=?", (rid,)).fetchone(); c.close()
@@ -1144,6 +1144,16 @@ class H(BaseHTTPRequestHandler):
             conf = {k: str(v).strip() for k, v in b.items() if k in ("mode", "model", "url", "api_key_env")}
             if conf.get("mode") not in ("ollama", "openai", "anthropic", "manual"): return self.send({"ok": False, "grade": "fail", "msg": "Choose how to connect first."})
             return self.send(aisetup.test(conf, workshop.llm, workshop.parse_json))
+        if p == "/api/steps":
+            f = DATA / "config.json"; cur = json.loads(f.read_text(encoding="utf-8-sig")) if f.exists() else {}
+            new, moves, bad = steps.update(steps.load(cur), b.get("steps"))
+            if bad: return self.send({"ok": False, "msg": bad})
+            c = db()
+            for gone, to in moves.items(): c.execute("UPDATE roles SET app_status=? WHERE app_status=?", (to, gone))
+            c.commit(); c.close()
+            cur["steps"] = [{"key": k, "label": l} for k, l in new]
+            f.write_text(json.dumps(cur, indent=2), encoding="utf8")
+            return self.send({"ok": True, "moved": moves})
         if p == "/api/config":
             f = DATA / "config.json"; cur = json.loads(f.read_text(encoding="utf-8-sig")) if f.exists() else {}
             ai = {k: str(v).strip() for k, v in (b.get("ai") or {}).items() if k in ("mode", "model", "url", "api_key_env")}
@@ -1202,7 +1212,7 @@ class H(BaseHTTPRequestHandler):
             for hid in ids:
                 h = c.execute("SELECT * FROM mail_hits WHERE id=?", (hid,)).fetchone()
                 if not h: continue
-                if b.get("accept") and h["suggestion"] in STATUSES:
+                if b.get("accept") and h["suggestion"] in steps.keys(cfg()):
                     when = h["at_iso"] or datetime.now().isoformat(timespec="seconds")
                     c.execute("UPDATE roles SET app_status=?, applied_at=COALESCE(applied_at, ?) WHERE id=?", (h["suggestion"], when[:10], h["role_id"]))
                     c.execute("INSERT INTO events(role_id,at,what) VALUES(?,?,?)", (h["role_id"], when, json.dumps({"app_status": h["suggestion"], "via": "email"})))
@@ -1234,11 +1244,9 @@ class H(BaseHTTPRequestHandler):
         if m:
             rid = urllib.request.unquote(m.group(1)); sets, bad = clean_edits(b)
             if bad: return self.send({"ok": False, "msg": bad}, 400)
-            cur = c.execute("SELECT app_status FROM roles WHERE id=?", (rid,)).fetchone()
-            new_status = sets.get("app_status", cur["app_status"] if cur else "not_applied")
-            if sets.get("archived") in (1, True) and new_status != "not_applied":
-                sets.pop("archived"); sets.pop("archived_reason", None)  # "Not a fit" is only for roles you never applied to
-            if sets.get("app_status") == "applied" and not sets.get("applied_at"): sets["applied_at"] = date.today().isoformat()
+            cur = c.execute("SELECT app_status, applied_at FROM roles WHERE id=?", (rid,)).fetchone()
+            if sets.get("app_status") not in (None, "not_applied") and cur and not cur["applied_at"] and not sets.get("applied_at"):
+                sets["applied_at"] = date.today().isoformat()     # first move past "Not applied", whatever the step is called
             if sets:
                 c.execute("UPDATE roles SET " + ",".join(f"{k}=?" for k in sets) + " WHERE id=?", (*sets.values(), rid))
                 c.execute("INSERT INTO events(role_id,at,what) VALUES(?,?,?)", (rid, datetime.now().isoformat(timespec="seconds"), json.dumps(sets))); c.commit()
