@@ -93,6 +93,8 @@ def _clean_lines(raw):
             if len(re.sub(r"[\s|\u2022\u00b7,;:/()\-\u2013\u2014]+", " ", c).strip()) < 3: continue
             t = re.sub(r"\s+", " ", c).strip(" |\u2022\u00b7,;-\u2013\u2014")
         if re.fullmatch(r"(?:page\s*)?\d{1,3}(?:\s*(?:of|/)\s*\d{1,3})?", t, re.I): continue     # page numbers
+        m = re.match(r"([A-Za-z &]{3,40}):\s+(\S.*)$", t)          # "Skills: Python, SQL" = a heading and its content on one line
+        if m and _heading(m.group(1)): lines += [m.group(1), m.group(2)]; continue
         lines.append(t)
     return lines, removed
 

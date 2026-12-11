@@ -390,7 +390,7 @@ async function renderKB(){
  document.querySelectorAll('[data-corr]').forEach(b=>b.onclick=async()=>{const o=kb.find(e=>e.id==b.dataset.corr),t=prompt('Edit this entry (your original is kept in the history, but only the edited version is used):',o.text);if(!t||t==o.text)return;const r=await post('/api/kb/add',{kind:o.kind,employer:o.employer,role:o.role,period:o.period,text:t,supersedes:o.id});toast(r.msg);renderKB()})}
 function closeD(){open_=null;openCo=null;$('drawer').classList.remove('on');$('adddr').classList.remove('on');$('scrim').classList.remove('on')}
 async function upd(id,b){await post('/api/role/'+encodeURIComponent(id),b);toast('Saved');await load()}
-function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('on'),2600)}
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('on'),Math.max(2600,String(m).length*55))}
 async function pollAI(id){const s=await (await fetch('/api/ai/status')).json();$('msg').textContent=s.running?`${s.msg} ${s.total>1?s.done+'/'+s.total:''}`:s.msg;
  if(s.running)setTimeout(()=>pollAI(id),2500);else{await load();if(id&&s.msg.includes('ready'))showDrawer(id)}}
 async function poll(){const s=await (await fetch('/api/sweep/status')).json();$('msg').textContent=s.msg;if(s.running)setTimeout(poll,3000);else{$('sweep').disabled=false;$('sweep').textContent='⟳ Run sweep';load()}}
@@ -410,7 +410,7 @@ document.addEventListener('dragleave',e=>{const c=e.target.closest('.col');if(c)
 document.addEventListener('drop',e=>{const c=e.target.closest('.col');if(c){e.preventDefault();upd(e.dataTransfer.getData('id'),{app_status:c.dataset.s})}});
 $('sweep').onclick=async()=>{$('sweep').disabled=true;$('sweep').textContent='Sweeping…';const r=await post('/api/sweep');if(r&&r.need=='search'){$('sweep').disabled=false;$('sweep').textContent='⟳ Run sweep';toast('Choose the jobs you want first');searchOpen(true);return}poll()};
 $('srchbtn').onclick=()=>searchOpen(false);
-$('score').onclick=async()=>{const r=await post('/api/score');toast(r.ok?'Rating roles that have no fit score yet (shows as the ring on each row)…':'The AI is busy with another job');pollAI()};
+$('score').onclick=async()=>{const r=await post('/api/score');if(r.msg){toast(r.msg);return}toast(r.ok?'Rating roles that have no fit score yet (shows as the ring on each row)…':'The AI is busy with another job');pollAI()};
 $('imp').onclick=async()=>{const r=await post('/api/import');toast(r.msg);load()};
 let AP=[];
 const AF=[['title','Job title'],['company','Company'],['location','Location'],['comp','Pay (optional)'],['url','Job link']];
@@ -616,7 +616,7 @@ async function emailOpen(){const s=await (await fetch('/api/mail/setup')).json()
   <div class="aires ${p.ok?'good':'bad'}">${esc(p.how)}</div>
   <div class="lbl">Mail server (IMAP)</div><input id="em_h" value="${esc(st.pid=='other'||!p.host?st.host:p.host)}" ${p.host&&st.pid!='other'?'readonly':''} placeholder="imap.yourprovider.com">
   <div class="lbl">Your email address</div><input id="em_u" value="${esc(st.user)}" placeholder="your full email address">
-  <div class="lbl">Name of the Windows variable that will hold your app password</div><input id="em_e" value="${esc(st.env)}">
+  <div class="lbl">Name of the ${s.platform=='win32'?'Windows':'environment'} variable that will hold your app password</div><input id="em_e" value="${esc(st.env)}">
   <div class="pfnote"><b>One-time step:</b> ${s.platform=='win32'?'open PowerShell and run:<br><code>setx '+esc(st.env||'JT_MAIL_PASSWORD')+' "your-app-password"</code><br>Then use Quit Jobby (bottom of the sidebar) and open Jobby again.':'add this line to your shell profile (for example ~/.zshrc or ~/.bashrc):<br><code>export '+esc(st.env||'JT_MAIL_PASSWORD')+'="your-app-password"</code><br>Then open a new terminal, quit Jobby and start it from that terminal.'} ${s.configured?(s.env_set?'<b>The variable is set.</b>':'<b>I cannot see that variable yet.</b>')+(s.legacy_password_in_file?' A password is still stored in config.json from the old setup; once the variable works, delete that line.':''):''}</div>
   ${st.res?`<div class="aires ${st.res.ok?'good':'bad'}">${esc(st.res.msg)}</div>`:''}
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="p" id="em_s">Save</button><button id="em_t">Save and test connection</button>${s.configured?'<button id="em_r">Remove email</button>':''}</div></div>`;

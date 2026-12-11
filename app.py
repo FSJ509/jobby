@@ -38,6 +38,25 @@ OUT_OF_SCOPE = re.compile(r"\b(manager|director|principal|head of|vp|vice presid
 STATUSES = ["not_applied", "applied", "resume_review", "recruiter_screen", "phone_screen", "onsite", "offer", "rejected", "withdrawn"]
 EDITABLE = {"tier", "app_status", "applied_at", "archived", "archived_reason", "notes", "followup", "posting_status",
             "flag", "comp", "remote_status", "tailored_at", "tailor_requested", "event_at"}
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$"); DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$")
+def clean_edits(b):
+    """Only known fields, each with a sensible value. Returns (fields to save, problem or None)."""
+    sets = {}
+    for k, v in b.items():
+        if k not in EDITABLE: continue
+        if k == "tier" and v not in ("A", "B", "C", "U"): return {}, "Tier must be A, B, C or U."
+        if k == "app_status" and v not in STATUSES: return {}, "Unknown status."
+        if k == "posting_status" and v not in ("open", "closed", "possibly_closed", "unable_to_verify"): return {}, "Unknown posting status."
+        if k in ("archived", "tailor_requested"):
+            if v not in (0, 1, True, False): return {}, f"{k} must be on or off."
+            v = int(v)
+        if k in ("followup", "applied_at", "tailored_at") and v not in (None, "") and not DATE_RE.match(str(v)): return {}, "Dates must look like 2026-12-31."
+        if k == "event_at" and v not in (None, "") and not DATETIME_RE.match(str(v)): return {}, "That date and time could not be read."
+        if v is not None and not isinstance(v, (str, int, float, bool)): return {}, f"{k} has the wrong kind of value."
+        if isinstance(v, str): v = v[:20000]
+        sets[k] = v
+    return sets, None
+
 sweep_state = {"running": False, "msg": "", "log": ""}
 ai_state = {"running": False, "msg": "", "done": 0, "total": 0}
 mail_state = {"running": False, "msg": "", "unmatched": []}
@@ -344,8 +363,7 @@ def safe_url(url):
 def fetch_jd(url):
     if not safe_url(url): return ""
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        h = urllib.request.urlopen(req, timeout=20).read(2_000_000).decode("utf-8", "replace")
+        h, _ = smart_add.safe_get(url, timeout=20)      # also refuses redirects to addresses inside your own network
         h = re.sub(r"(?is)<(script|style).*?</\1>", " ", h); t = re.sub(r"<[^>]+>", " ", h)
         return re.sub(r"\s+", " ", t).strip()[:7000]
     except Exception: return ""
@@ -484,7 +502,7 @@ def mail_test():
     host, user, pw = cr
     if not pw:
         env = (cfg().get("imap") or {}).get("password_env") or "JT_MAIL_PASSWORD"
-        return {"ok": False, "msg": f"I cannot see the password. Set the Windows variable {env} to your app password, then fully close and reopen Jobby."}
+        return {"ok": False, "msg": f"I cannot see the password. Set the {'Windows' if os.name == 'nt' else 'environment'} variable {env} to your app password, then fully close and reopen Jobby."}
     try:
         M = imaplib.IMAP4_SSL(host, timeout=15); M.login(user, pw)
         n = "INBOX"; typ, d = M.select("INBOX", readonly=True)
@@ -688,6 +706,13 @@ def ics(rid):
             f"UID:{rid}-{stamp}@jobtracker\r\nDTSTAMP:{stamp}\r\n{when}\r\nSUMMARY:{esc(what + ': ' + r['title'] + ' - ' + r['company'])}\r\n"
             f"DESCRIPTION:{esc((r['apply_url'] or r['url']) + chr(10) + (r['notes'] or ''))}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n").encode()
 
+def jobby_already_running():
+    """True when the program on our port is Jobby itself (not some other app that happens to use 8765)."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/profiles", timeout=3) as r:
+            d = json.loads(r.read().decode("utf-8", "replace")); return isinstance(d, dict) and "active" in d
+    except Exception: return False
+
 def open_ui():
     url = f"http://localhost:{PORT}"
     for base in [os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), os.environ.get("LOCALAPPDATA", "")]:
@@ -745,7 +770,7 @@ def smart_save(b):
                   (rid, co, ti, "U", url or "manual:" + rid, url, (str(it.get("comp") or "").strip()[:80] or None), shown, work, posted, today, today, "manual", flag, posted or ""))
         c.commit(); seen_ids.add(rid); seen_roles.add((norm(co), norm(ti)))
         if url: seen_urls.add(_urlkey(url))
-        if len(desc) > 200: workshop.save_doc(rid, "jd", desc)   # the resume/cover-letter workshop reads this instead of re-fetching
+        if len(desc) > 200 or (not url and len(desc) > 40): workshop.save_doc(rid, "jd", desc)   # the resume/cover-letter workshop reads this instead of re-fetching
         out["added"].append({"id": rid, "company": co, "title": ti})
     c.close(); return out
 
@@ -963,6 +988,9 @@ class H(BaseHTTPRequestHandler):
     def send(self, obj, code=200, ctype="application/json", extra=None):
         b = obj if isinstance(obj, bytes) else json.dumps(obj).encode()
         self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(b)))
+        # No other web site may show Jobby inside a frame (that would let it trick you into clicking), guess file types, or cache your data.
+        self.send_header("X-Frame-Options", "DENY"); self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff"); self.send_header("Referrer-Policy", "no-referrer"); self.send_header("Cache-Control", "no-store")
         for k, v in (extra or {}).items(): self.send_header(k, v)
         self.end_headers(); self.wfile.write(b)
     def body(self):
@@ -1102,7 +1130,9 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/sweep":
             ok = run_sweep(); return self.send({"ok": ok, "need": "search" if (not ok and not searchprefs.load()) else None})
         if p == "/api/import": return self.send({"msg": import_all()})
-        if p == "/api/score": return self.send({"ok": start_ai(score_roles, b.get("ids"))})
+        if p == "/api/score":
+            if workshop.is_manual(): return self.send({"ok": False, "msg": "Rating fit needs an AI that Jobby can talk to directly (Ollama, LM Studio or a cloud key). Click the AI button to set one up. In copy-and-paste mode, use Analyze fit on a job instead."})
+            return self.send({"ok": start_ai(score_roles, b.get("ids"))})
         if p == "/api/ai/compare":
             ms = [str(x).strip() for x in (b.get("models") or []) if str(x).strip()][:3]
             if len(ms) < 2 or not b.get("id") or workshop.is_manual(): return self.send({"ok": False, "msg": "Pick a job and two different models (not available in manual mode)."})
@@ -1202,7 +1232,8 @@ class H(BaseHTTPRequestHandler):
             return self.send({"ok": d.is_dir()})
         m = re.match(r"/api/role/(.+)", p)
         if m:
-            rid = urllib.request.unquote(m.group(1)); sets = {k: v for k, v in b.items() if k in EDITABLE}
+            rid = urllib.request.unquote(m.group(1)); sets, bad = clean_edits(b)
+            if bad: return self.send({"ok": False, "msg": bad}, 400)
             cur = c.execute("SELECT app_status FROM roles WHERE id=?", (rid,)).fetchone()
             new_status = sets.get("app_status", cur["app_status"] if cur else "not_applied")
             if sets.get("archived") in (1, True) and new_status != "not_applied":
@@ -1219,7 +1250,13 @@ if __name__ == "__main__":
     add_starter_companies()
     if REG.is_locked(ACTIVE): pass   # data stays unreadable until the PIN is entered in the app
     try: srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
-    except OSError: open_ui(); sys.exit()
+    except OSError:
+        if jobby_already_running(): open_ui(); sys.exit()      # second double-click: just show the running Jobby
+        srv = None
+        for PORT in range(8766, 8786):                          # another program has 8765: use the next free port
+            try: srv = ThreadingHTTPServer(("127.0.0.1", PORT), H); break
+            except OSError: continue
+        if srv is None: print("Jobby could not start: ports 8765 to 8785 are all in use by other programs."); sys.exit(1)
     threading.Thread(target=scheduler, daemon=True).start()
     print(f"Jobby running at http://localhost:{PORT}  (Ctrl+C to stop)")
     if "--no-browser" not in sys.argv: open_ui()
