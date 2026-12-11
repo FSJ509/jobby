@@ -92,3 +92,21 @@ class StarterListTests(unittest.TestCase):
         self.assertGreater(len(names), 20)
         import watchlist
         for n in names: self.assertRegex(n, watchlist.SLUG_OK)
+
+class DateTests(unittest.TestCase):
+    def test_formats(self):
+        import dates
+        R = date(2026, 12, 10)
+        self.assertEqual(dates.to_iso("2026-12-08", R), "2026-12-08")
+        self.assertEqual(dates.to_iso("2026-12-09 10:00:00", R), "2026-12-09")
+        self.assertRegex(dates.to_iso("2026-12-08T11:01:19-05:00", R), r"2026-12-0[89]")
+        self.assertEqual(dates.to_iso("Wed Dec 9, 1:46 PM PT", R), "2026-12-09")
+        self.assertEqual(dates.to_iso("Tue Nov 10 or earlier", R), "2026-11-10")
+        self.assertEqual(dates.to_iso("Mon Dec 29", R), "2025-12-29")     # no year and later than today: last year
+        self.assertEqual(dates.to_iso("December  8, 2026", R), "2026-12-08")
+        self.assertEqual(dates.to_iso("Posted 3 Days Ago", R), "2026-12-07")
+        self.assertEqual(dates.to_iso("2 months", R), "2026-10-11")
+        self.assertEqual(dates.to_iso("Posted Today", R), "2026-12-10")
+        self.assertTrue(dates.to_iso(1786469891368, R).startswith("2026-"))
+        self.assertEqual(dates.to_iso("unknown", R), "")
+        self.assertEqual(dates.to_iso(None, R), "")

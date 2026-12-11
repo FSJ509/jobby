@@ -5,7 +5,7 @@ import csv, json, re, sys, time, urllib.error, urllib.request, urllib.parse
 from datetime import date, datetime, timedelta
 from pathlib import Path
 HERE = Path(__file__).parent
-import searchprefs
+import searchprefs, dates
 M = searchprefs.matcher()      # the jobs chosen in Search settings; None until set up
 OUT = searchprefs.sweep_dir() / "results" / "extra_sources.csv"
 UA = {"User-Agent": "Mozilla/5.0 JobTracker", "Accept": "application/json"}
@@ -72,7 +72,8 @@ def workday(tenant, wd, site, name, call=http, term=None):
         posts = d.get("jobPostings") or []
         for p in posts:
             if ok(p.get("title", ""), p.get("locationsText", "")):
-                rows.append([posted_label(p.get("postedOn", "")), name, p["title"], "", p.get("locationsText", ""), f"{base}/{site}{p.get('externalPath','')}"])
+                rows.append([posted_label(p.get("postedOn", "")), name, p["title"], "", p.get("locationsText", ""), f"{base}/{site}{p.get('externalPath','')}",
+                             dates.to_iso(p.get("postedOn", "")), ""])
         if len(posts) < 20: break
         off += 20; time.sleep(WD_PAUSE)
     return rows
@@ -85,7 +86,8 @@ def amazon(call=http):
             u = "https://www.amazon.jobs" + j.get("job_path", "")
             if u in seen or not ok(j.get("title", ""), j.get("job_schedule_type", ""), j.get("normalized_location", "")): continue
             seen.add(u)
-            rows.append([posted_label(j.get("posted_date", "")), "Amazon", j["title"], "", j.get("normalized_location") or j.get("location", ""), u])
+            rows.append([posted_label(j.get("posted_date", "")), "Amazon", j["title"], "", j.get("normalized_location") or j.get("location", ""), u,
+                         dates.to_iso(j.get("posted_date", "")), dates.to_iso(j.get("updated_time", ""))])
     return rows
 
 def main():
@@ -122,7 +124,7 @@ def main():
                 wst.setdefault(f"wd:{t.lower()}|{wd.lower()}|{site}", {}).update(error=msg, checked=now)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with open(OUT, "w", newline="", encoding="utf-8") as fh:
-        w = csv.writer(fh); w.writerow(["posted_pt", "company", "title", "type", "location", "url"]); w.writerows(rows)
+        w = csv.writer(fh); w.writerow(["posted_pt", "company", "title", "type", "location", "url", "posted_on", "updated_on"]); w.writerows(rows)
     STATUS.write_text(json.dumps(status, indent=1), encoding="utf-8")
     try: state_f.write_text(json.dumps(state, indent=1), encoding="utf-8")
     except OSError: pass

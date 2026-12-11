@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).parent
-import searchprefs
+import searchprefs, dates
 SWEEP = searchprefs.sweep_dir()
 OUT = SWEEP / "results" / "board_leads.csv"
 UA = {"User-Agent": "Mozilla/5.0 (JobTracker personal job search)"}
@@ -114,17 +114,18 @@ def run(g=get, fetchers=None, companies_file=None):
         j, slug, ats = verify(l, fetchers, cache)
         if j:
             note = f"via {l['board']} - verified on the company's own careers page (ats {ats})"
-            rows.append([j["posted"] or l["posted"], l["company"], j["title"], j.get("emp_type", ""), j["location"] or l["location"], j["url"], l["board"], note, l["comp"]])
+            rows.append([j["posted"] or l["posted"], l["company"], j["title"], j.get("emp_type", ""), j["location"] or l["location"], j["url"], l["board"], note, l["comp"],
+                         dates.to_iso(j["posted"] or l["posted"]), dates.to_iso(j.get("updated"))])
             if slug not in known: newslugs.append(slug); known.add(slug)
         elif slug:
             rows.append([l["posted"], l["company"], l["title"], "", l["location"], l["url"], l["board"],
-                         f"via {l['board']} only - company has a careers page ({ats}) but this role is NOT listed there: likely stale or closed, verify first", l["comp"]])
+                         f"via {l['board']} only - company has a careers page ({ats}) but this role is NOT listed there: likely stale or closed, verify first", l["comp"], dates.to_iso(l["posted"]), ""])
         else:
             rows.append([l["posted"], l["company"], l["title"], "", l["location"], l["url"], l["board"],
-                         f"via {l['board']} only - could not find the company's own careers feed; verify the role is real and open", l["comp"]])
+                         f"via {l['board']} only - could not find the company's own careers feed; verify the role is real and open", l["comp"], dates.to_iso(l["posted"]), ""])
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with open(OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f); w.writerow(["posted_pt", "company", "title", "type", "location", "url", "board", "note", "comp"]); w.writerows(rows)
+        w = csv.writer(f); w.writerow(["posted_pt", "company", "title", "type", "location", "url", "board", "note", "comp", "posted_on", "updated_on"]); w.writerows(rows)
     if newslugs and cf.exists():
         with open(cf, "a", encoding="utf-8") as f: f.write("\n# added from job boards " + datetime.now(timezone.utc).strftime("%Y-%m-%d") + "\n" + " ".join(newslugs) + "\n")
     print(f"boards: {len(leads)} leads, {len(rows)} kept, {len(newslugs)} new companies added to the daily sweep")

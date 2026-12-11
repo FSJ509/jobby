@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from email.header import decode_header
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
-import workshop, job_alerts, smart_add, locfilter, jobfacts, searchprefs
+import workshop, job_alerts, smart_add, locfilter, jobfacts, searchprefs, dates
 import resumeimport
 from watchlist import SLUG_OK, parse_company_input, drop_slugs, workday_lines, workday_lookup
 
@@ -72,8 +72,11 @@ def init():
     CREATE UNIQUE INDEX IF NOT EXISTS roles_url ON roles(url);
     """)
     have = {r[1] for r in c.execute("PRAGMA table_info(roles)")}
-    for col, typ in [("score", "INTEGER"), ("score_reason", "TEXT"), ("event_at", "TEXT"), ("tailor_dir", "TEXT"), ("baseline", "INTEGER DEFAULT 0")]:
+    for col, typ in [("score", "INTEGER"), ("score_reason", "TEXT"), ("event_at", "TEXT"), ("tailor_dir", "TEXT"), ("baseline", "INTEGER DEFAULT 0"),
+                     ("posted_on", "TEXT"), ("updated_on", "TEXT")]:
         if col not in have: c.execute(f"ALTER TABLE roles ADD COLUMN {col} {typ}")
+    for r in c.execute("SELECT id, posted, first_seen FROM roles WHERE posted_on IS NULL AND posted IS NOT NULL AND posted != ''").fetchall():
+        c.execute("UPDATE roles SET posted_on=? WHERE id=?", (dates.to_iso(r[1], r[2]) or "", r[0]))   # "" = checked, not readable
     workshop.init_schema(c)
     mh = {r[1] for r in c.execute("PRAGMA table_info(mail_hits)")}
     if "at_iso" not in mh: c.execute("ALTER TABLE mail_hits ADD COLUMN at_iso TEXT")
@@ -109,19 +112,22 @@ def import_csv(f, source, track_closed=True):
     existing = [(norm(x["company"]), norm(x["title"])) for x in c.execute("SELECT company,title FROM roles")] if source in ("sweep-board", "sweep-alert") else []
     for row in csv.DictReader(f.open(encoding="utf-8")):
         url = row["url"].strip(); urls.add(url)
+        posted_on = row.get("posted_on") or dates.to_iso(row.get("posted_pt"), today); updated_on = row.get("updated_on") or None
         if c.execute("SELECT 1 FROM roles WHERE url=?", (url,)).fetchone():
-            c.execute("UPDATE roles SET last_verified=?, posting_status=CASE WHEN posting_status IN ('possibly_closed','unable_to_verify') THEN 'open' ELSE posting_status END WHERE url=?", (today, url)); continue
+            c.execute("UPDATE roles SET last_verified=?, posting_status=CASE WHEN posting_status IN ('possibly_closed','unable_to_verify') THEN 'open' ELSE posting_status END, "
+                      "posted_on=CASE WHEN posted_on IS NULL OR posted_on='' THEN ? ELSE posted_on END, updated_on=COALESCE(?, updated_on) WHERE url=?",
+                      (today, posted_on, updated_on, url)); continue
         key = (norm(row["company"]), norm(row["title"]))
         if source in ("sweep-board", "sweep-alert") and key in existing: skipped += 1; continue
         verdict, lnote = locfilter.classify(row.get("location", ""), row.get("type", ""), row["title"], lconf)
         if verdict == "drop": off_area += 1; continue          # not remote and not hybrid-in-Washington
         existing.append(key)
-        c.execute("""INSERT INTO roles(id,company,title,tier,url,apply_url,remote_status,work_type,posted,first_seen,last_verified,source,flag,baseline,comp)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        c.execute("""INSERT INTO roles(id,company,title,tier,url,apply_url,remote_status,work_type,posted,first_seen,last_verified,source,flag,baseline,comp,posted_on,updated_on)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                   ("sw-" + hashlib.md5(url.encode()).hexdigest()[:12], row["company"], row["title"], "U", url, url,
                    row.get("location", ""), row.get("type", ""), row["posted_pt"], today, today, source,
                    "; ".join(x for x in (row.get("note"), "Lead title - check scope" if re.search(r"\blead\b", row["title"], re.I) else None,
-                                         lnote if verdict == "check" else None) if x) or None, base, row.get("comp") or None))
+                                         lnote if verdict == "check" else None) if x) or None, base, row.get("comp") or None, posted_on, updated_on))
         new += 1
     if urls and track_closed:
         for r in c.execute("SELECT id,url FROM roles WHERE source=? AND posting_status='open'", (source,)).fetchall():
@@ -734,9 +740,9 @@ def smart_save(b):
         work = "Contract" if re.search(r"\bcontract", ti, re.I) or re.search(r"(?i)(employment|job|work)\s*type\s*[:\-]\s*contract", desc) else ""
         posted = it.get("posted") if re.match(r"^\d{4}-\d{2}-\d{2}$", str(it.get("posted") or "")) else None
         flag = ("Manager/Director-level title - check scope" if OUT_OF_SCOPE.search(ti) else "Lead title - check scope" if re.search(r"\blead\b", ti, re.I) else None)
-        c.execute("""INSERT INTO roles(id,company,title,tier,url,apply_url,comp,remote_status,work_type,posted,first_seen,last_verified,source,flag)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                  (rid, co, ti, "U", url or "manual:" + rid, url, (str(it.get("comp") or "").strip()[:80] or None), shown, work, posted, today, today, "manual", flag))
+        c.execute("""INSERT INTO roles(id,company,title,tier,url,apply_url,comp,remote_status,work_type,posted,first_seen,last_verified,source,flag,posted_on)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                  (rid, co, ti, "U", url or "manual:" + rid, url, (str(it.get("comp") or "").strip()[:80] or None), shown, work, posted, today, today, "manual", flag, posted or ""))
         c.commit(); seen_ids.add(rid); seen_roles.add((norm(co), norm(ti)))
         if url: seen_urls.add(_urlkey(url))
         if len(desc) > 200: workshop.save_doc(rid, "jd", desc)   # the resume/cover-letter workshop reads this instead of re-fetching
