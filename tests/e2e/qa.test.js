@@ -73,8 +73,8 @@ after(async () => {
 
 journey('first run: choose no AI for now', async () => {
   await page.waitForSelector('[data-m=manual]', { timeout: 30000 });
-  await page.click('[data-m=manual]'); await page.click('#su_save'); await wait(500);
-  assert.match(await page.textContent('#aichip'), /manual/i);
+  await page.click('[data-m=manual]'); await page.click('#su_save');
+  await until(async () => /manual/i.test(await page.textContent('#aichip')), 15000, 'the AI button to say manual');
 });
 
 journey('search settings: pick recruiting jobs', async () => {
