@@ -47,7 +47,7 @@ before(async () => {
   const fport = await freePort();
   fake = spawn(PY, [path.join(__dirname, 'fake_boards.py'), String(fport)], { stdio: 'ignore' });
   const env = { ...process.env, JOBBY_FAKE_NET: `http://127.0.0.1:${fport}`, PYTHONPATH: path.join(__dirname, 'fakenet'),
-    NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', HTTP_PROXY: '', HTTPS_PROXY: '', http_proxy: '', https_proxy: '' };
+    PYTHONUNBUFFERED: '1', NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', HTTP_PROXY: '', HTTPS_PROXY: '', http_proxy: '', https_proxy: '' };
   app = spawn(PY, ['app.py', '--no-browser'], { cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'] });
   base = await new Promise((res, rej) => {
     let out = ''; const t = setTimeout(() => rej(new Error('Jobby did not start:\n' + out)), 30000);
