@@ -1,0 +1,47 @@
+"""Starts the installed Jobby app.
+
+The app's code ships read-only inside the installed app. Jobby keeps its data next to its code, so on first start
+(and after each update) this copies the code into the person's own Jobby folder and runs it from there:
+  Windows: %LOCALAPPDATA%\\Jobby      Mac: ~/Library/Application Support/Jobby      Linux: ~/.local/share/Jobby
+Only the app's own files are copied. The person's data (jobs, settings, resumes) is never touched.
+"""
+import json, os, runpy, shutil, sys
+from pathlib import Path
+
+BUNDLE = Path(__file__).resolve().parent / "app"
+
+
+def user_dir():
+    if os.environ.get("JOBBY_HOME"): return Path(os.environ["JOBBY_HOME"])
+    if os.name == "nt": return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Jobby"
+    if sys.platform == "darwin": return Path.home() / "Library" / "Application Support" / "Jobby"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "Jobby"
+
+
+def install_code(home):
+    """Copy the app's code into home when this build has not been copied there yet. Returns True when it copied."""
+    build = (BUNDLE / "BUILD").read_text(encoding="utf-8").strip()
+    mark = home / ".jobby_build"
+    if mark.exists() and mark.read_text(encoding="utf-8").strip() == build: return False
+    for rel in json.loads((BUNDLE / "manifest.json").read_text(encoding="utf-8")):
+        src, dst = BUNDLE / rel, home / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+    mark.write_text(build, encoding="utf-8")
+    return True
+
+
+def main():
+    home = user_dir(); home.mkdir(parents=True, exist_ok=True)
+    if sys.stdout is None or sys.stderr is None:          # started without a console (Windows pythonw, Mac app)
+        log = open(home / "jobby.log", "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stdout or log; sys.stderr = sys.stderr or log
+    install_code(home)
+    os.chdir(home)
+    sys.path.insert(0, str(home))
+    sys.argv = [str(home / "app.py")] + sys.argv[1:]
+    runpy.run_path(str(home / "app.py"), run_name="__main__")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,143 @@
+# Builds the Windows installer and the Mac apps.
+# - On a pull request that touches the app: builds them and attaches them to the run as downloads (for testing).
+# - When a version tag like v1.0.0 is pushed (or a release is made on GitHub): also publishes them on a GitHub release.
+name: Build apps
+
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PBS_RELEASE: "20241016"
+  PY_VERSION: "3.12.7"
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+      - name: Check the password store round trip
+        if: runner.os != 'Linux'
+        shell: python
+        run: |
+          import sys; sys.path.insert(0, ".")
+          import keychain
+          acct = "ci-check@example.com"
+          assert keychain.available(), "password store not available"
+          assert keychain.set(acct, 'p@ss "word" \\ 1'), "could not save"
+          got = keychain.get(acct)
+          assert got == 'p@ss "word" \\ 1', repr(got)
+          assert keychain.delete(acct) and keychain.get(acct) == ""
+          print("password store works")
+
+  windows:
+    needs: tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick version
+        id: v
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; else V="0.0.0"; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+      - name: Get standalone Python
+        shell: bash
+        run: |
+          curl -sSL -o py.tgz "https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_RELEASE}/cpython-${PY_VERSION}+${PBS_RELEASE}-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+          mkdir pbs && tar xzf py.tgz -C pbs
+      - name: Assemble app
+        run: python packaging/build.py --target windows --python pbs/python --build "${{ github.sha }}" --version "${{ steps.v.outputs.version }}" --out dist
+      - name: Smoke test (starts, serves the page, quits)
+        shell: bash
+        run: |
+          export JOBBY_HOME="$RUNNER_TEMP/jobbyhome"
+          dist/Jobby/python/python.exe dist/Jobby/launcher.py --no-browser &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8765/ -o page.html && break; sleep 1; done
+          grep -q "<title>Jobby</title>" page.html
+          curl -sf -X POST http://127.0.0.1:8765/api/quit -d '{}'
+      - name: Build installer
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress | Out-Null }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DAppVersion=${{ steps.v.outputs.version }}" "/DSrc=$PWD\dist\Jobby" "/DOut=$PWD\dist" packaging\jobby.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jobby-Windows
+          path: dist/Jobby-Setup-*.exe
+
+  mac:
+    needs: tests
+    strategy:
+      matrix:
+        include:
+          - arch: arm64
+            pbs: aarch64-apple-darwin
+            runner: macos-latest
+          - arch: intel
+            pbs: x86_64-apple-darwin
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick version
+        id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; else V="0.0.0"; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+      - name: Get standalone Python
+        run: |
+          curl -sSL -o py.tgz "https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_RELEASE}/cpython-${PY_VERSION}+${PBS_RELEASE}-${{ matrix.pbs }}-install_only_stripped.tar.gz"
+          mkdir pbs && tar xzf py.tgz -C pbs
+      - name: Assemble app
+        run: python3 packaging/build.py --target mac --python pbs/python --build "${{ github.sha }}" --version "${{ steps.v.outputs.version }}" --out dist
+      - name: Sign ad hoc (free; lets it run on Apple Silicon)
+        run: codesign --force --deep --sign - dist/Jobby.app && codesign --verify --deep dist/Jobby.app
+      - name: Smoke test (opens the app, serves the page, quits)
+        run: |
+          open dist/Jobby.app --args --no-browser
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8765/ -o page.html && break; sleep 1; done
+          grep -q "<title>Jobby</title>" page.html
+          test -f "$HOME/Library/Application Support/Jobby/app.py"
+          curl -sf -X POST http://127.0.0.1:8765/api/quit -d '{}'
+      - name: Make disk image
+        run: |
+          mkdir dmg && cp -R dist/Jobby.app dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname Jobby -srcfolder dmg -ov -format UDZO "dist/Jobby-${{ steps.v.outputs.version }}-mac-${{ matrix.arch }}.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jobby-Mac-${{ matrix.arch }}
+          path: dist/*.dmg
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Jobby $GITHUB_REF_NAME" --notes-file packaging/RELEASE_NOTES.md
+          gh release upload "$GITHUB_REF_NAME" out/* --clobber

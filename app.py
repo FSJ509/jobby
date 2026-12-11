@@ -7,7 +7,7 @@ from email.header import decode_header
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 import workshop, job_alerts, smart_add, locfilter, jobfacts, searchprefs, dates
-import resumeimport, steps
+import resumeimport, steps, keychain
 from watchlist import SLUG_OK, parse_company_input, drop_slugs, workday_lines, workday_lookup
 
 HERE = Path(__file__).parent
@@ -469,30 +469,41 @@ EMAIL_RE = re.compile(r"^[^@\s]{1,100}@[^@\s]{1,150}$")
 ENV_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,60}$")
 
 def mail_creds():
-    """(host, user, password) or None. The password comes from the named environment variable; an older app_password in config.json still works."""
+    """(host, user, password) or None. The password comes from the computer's password store (keychain.py),
+    else from the named environment variable; an older app_password in config.json still works."""
     im = cfg().get("imap")
     if not isinstance(im, dict) or not im.get("user"): return None
-    pw = os.environ.get(str(im.get("password_env") or "")) or im.get("app_password") or ""
+    pw = keychain.get(im["user"]) or os.environ.get(str(im.get("password_env") or "")) or im.get("app_password") or ""
     return im.get("host") or "imap.gmail.com", im["user"], str(pw).replace(" ", "")
 
 def mail_setup_view():
     im = cfg().get("imap") if isinstance(cfg().get("imap"), dict) else {}
     env = im.get("password_env") or ""
     return {"configured": bool(im.get("user")), "host": im.get("host") or "imap.gmail.com", "user": im.get("user") or "", "password_env": env or "JT_MAIL_PASSWORD",
-            "env_set": bool(env and os.environ.get(env)), "legacy_password_in_file": bool(im.get("app_password")), "presets": MAIL_PRESETS, "platform": sys.platform}
+            "env_set": bool(env and os.environ.get(env)), "legacy_password_in_file": bool(im.get("app_password")), "presets": MAIL_PRESETS, "platform": sys.platform,
+            "keychain": keychain.available(), "saved": bool(im.get("user") and keychain.get(im["user"]))}
 
 def mail_setup_save(b):
     f = DATA / "config.json"; cur = json.loads(f.read_text(encoding="utf-8-sig")) if f.exists() else {}
     if b.get("remove"):
+        old = cur.get("imap") if isinstance(cur.get("imap"), dict) else {}
+        if old.get("user"): keychain.delete(old["user"])
         cur["imap"] = None
     else:
-        host, user, env = str(b.get("host", "")).strip().lower(), str(b.get("user", "")).strip(), str(b.get("password_env", "")).strip()
+        host, user = str(b.get("host", "")).strip().lower(), str(b.get("user", "")).strip()
+        env = str(b.get("password_env") or "JT_MAIL_PASSWORD").strip()
+        pw = str(b.get("password") or "").replace(" ", "").strip()
         if not HOST_RE.match(host): return {"ok": False, "msg": "That server name does not look right. It should look like imap.gmail.com."}
         if not EMAIL_RE.match(user): return {"ok": False, "msg": "Enter the full email address you sign in with."}
         if not ENV_RE.match(env): return {"ok": False, "msg": "The variable name can only use letters, numbers and underscores."}
+        if len(pw) > 200: return {"ok": False, "msg": "That password is too long to be an app password."}
         old = cur.get("imap") if isinstance(cur.get("imap"), dict) else {}
+        if pw:
+            if not keychain.set(user, pw):
+                return {"ok": False, "msg": "This computer's password store could not save the password. Use the environment variable option instead."}
+            if old.get("user") and old["user"] != user: keychain.delete(old["user"])
         new = {"host": host, "user": user, "password_env": env}
-        if old.get("app_password") and not os.environ.get(env): new["app_password"] = old["app_password"]
+        if old.get("app_password") and not os.environ.get(env) and not keychain.get(user): new["app_password"] = old["app_password"]
         cur["imap"] = new
     f.write_text(json.dumps(cur, indent=2), encoding="utf8"); return {"ok": True}
 
@@ -501,8 +512,7 @@ def mail_test():
     if not cr: return {"ok": False, "msg": "Email is not set up yet."}
     host, user, pw = cr
     if not pw:
-        env = (cfg().get("imap") or {}).get("password_env") or "JT_MAIL_PASSWORD"
-        return {"ok": False, "msg": f"I cannot see the password. Set the {'Windows' if os.name == 'nt' else 'environment'} variable {env} to your app password, then fully close and reopen Jobby."}
+        return {"ok": False, "msg": "No app password is saved yet. Open Email setup, paste your app password and save."}
     try:
         M = imaplib.IMAP4_SSL(host, timeout=15); M.login(user, pw)
         n = "INBOX"; typ, d = M.select("INBOX", readonly=True)
@@ -1042,6 +1052,7 @@ class H(BaseHTTPRequestHandler):
         if not self.local_only(): return
         p = self.path
         if p.startswith("/api/profiles"): return self.profiles_api(p)
+        if p == "/fonts/InterVariable.woff2": return self.send((HERE / "fonts" / "InterVariable.woff2").read_bytes(), ctype="font/woff2")
         if not self.gate(p): return
         if p == "/": return self.send((HERE / "index.html").read_bytes(), ctype="text/html; charset=utf-8")
         if p in ("/icon.svg", "/favicon.ico"): return self.send((HERE / "icon.svg").read_bytes(), ctype="image/svg+xml")
