@@ -7,7 +7,7 @@ from email.header import decode_header
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 import workshop, job_alerts, smart_add, locfilter, jobfacts, searchprefs, dates
-import resumeimport
+import resumeimport, steps
 from watchlist import SLUG_OK, parse_company_input, drop_slugs, workday_lines, workday_lookup
 
 HERE = Path(__file__).parent
@@ -38,6 +38,25 @@ OUT_OF_SCOPE = re.compile(r"\b(manager|director|principal|head of|vp|vice presid
 STATUSES = ["not_applied", "applied", "resume_review", "recruiter_screen", "phone_screen", "onsite", "offer", "rejected", "withdrawn"]
 EDITABLE = {"tier", "app_status", "applied_at", "archived", "archived_reason", "notes", "followup", "posting_status",
             "flag", "comp", "remote_status", "tailored_at", "tailor_requested", "event_at"}
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$"); DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$")
+def clean_edits(b):
+    """Only known fields, each with a sensible value. Returns (fields to save, problem or None)."""
+    sets = {}
+    for k, v in b.items():
+        if k not in EDITABLE: continue
+        if k == "tier" and v not in ("A", "B", "C", "U"): return {}, "Tier must be A, B, C or U."
+        if k == "app_status" and v not in steps.keys(cfg()): return {}, "That step no longer exists. Reload Jobby."
+        if k == "posting_status" and v not in ("open", "closed", "possibly_closed", "unable_to_verify"): return {}, "Unknown posting status."
+        if k in ("archived", "tailor_requested"):
+            if v not in (0, 1, True, False): return {}, f"{k} must be on or off."
+            v = int(v)
+        if k in ("followup", "applied_at", "tailored_at") and v not in (None, "") and not DATE_RE.match(str(v)): return {}, "Dates must look like 2026-12-31."
+        if k == "event_at" and v not in (None, "") and not DATETIME_RE.match(str(v)): return {}, "That date and time could not be read."
+        if v is not None and not isinstance(v, (str, int, float, bool)): return {}, f"{k} has the wrong kind of value."
+        if isinstance(v, str): v = v[:20000]
+        sets[k] = v
+    return sets, None
+
 sweep_state = {"running": False, "msg": "", "log": ""}
 ai_state = {"running": False, "msg": "", "done": 0, "total": 0}
 mail_state = {"running": False, "msg": "", "unmatched": []}
@@ -344,8 +363,7 @@ def safe_url(url):
 def fetch_jd(url):
     if not safe_url(url): return ""
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        h = urllib.request.urlopen(req, timeout=20).read(2_000_000).decode("utf-8", "replace")
+        h, _ = smart_add.safe_get(url, timeout=20)      # also refuses redirects to addresses inside your own network
         h = re.sub(r"(?is)<(script|style).*?</\1>", " ", h); t = re.sub(r"<[^>]+>", " ", h)
         return re.sub(r"\s+", " ", t).strip()[:7000]
     except Exception: return ""
@@ -484,7 +502,7 @@ def mail_test():
     host, user, pw = cr
     if not pw:
         env = (cfg().get("imap") or {}).get("password_env") or "JT_MAIL_PASSWORD"
-        return {"ok": False, "msg": f"I cannot see the password. Set the Windows variable {env} to your app password, then fully close and reopen Jobby."}
+        return {"ok": False, "msg": f"I cannot see the password. Set the {'Windows' if os.name == 'nt' else 'environment'} variable {env} to your app password, then fully close and reopen Jobby."}
     try:
         M = imaplib.IMAP4_SSL(host, timeout=15); M.login(user, pw)
         n = "INBOX"; typ, d = M.select("INBOX", readonly=True)
@@ -671,7 +689,7 @@ def roles_json():
     try: dismissed = int(meta_get("enrich_dismissed") or 0)
     except Exception: dismissed = 0
     return {"outside_count": outside, "enrich_pending": pending, "enrich_kinds": pend_kinds, "enrich_dismissed": dismissed, "roles": out, "policies": pol, "events": ev, "company_notes": cn, "mail": mail, "today": date.today().isoformat(),
-            "statuses": STATUSES, "last_sweep": meta_get("last_sweep"), "last_mail_scan": meta_get("last_mail_scan"), "last_mail_msg": meta_get("last_mail_msg"), "cfg": {k: v for k, v in cfg().items() if k != "imap"}, "imap": bool(cfg().get("imap"))}
+            "statuses": steps.keys(cfg()), "step_labels": dict(steps.load(cfg())), "last_sweep": meta_get("last_sweep"), "last_mail_scan": meta_get("last_mail_scan"), "last_mail_msg": meta_get("last_mail_msg"), "cfg": {k: v for k, v in cfg().items() if k != "imap"}, "imap": bool(cfg().get("imap"))}
 
 def ics(rid):
     c = db(); r = c.execute("SELECT * FROM roles WHERE id=?", (rid,)).fetchone(); c.close()
@@ -687,6 +705,13 @@ def ics(rid):
     return ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//JobTracker//EN\r\nBEGIN:VEVENT\r\n"
             f"UID:{rid}-{stamp}@jobtracker\r\nDTSTAMP:{stamp}\r\n{when}\r\nSUMMARY:{esc(what + ': ' + r['title'] + ' - ' + r['company'])}\r\n"
             f"DESCRIPTION:{esc((r['apply_url'] or r['url']) + chr(10) + (r['notes'] or ''))}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n").encode()
+
+def jobby_already_running():
+    """True when the program on our port is Jobby itself (not some other app that happens to use 8765)."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/profiles", timeout=3) as r:
+            d = json.loads(r.read().decode("utf-8", "replace")); return isinstance(d, dict) and "active" in d
+    except Exception: return False
 
 def open_ui():
     url = f"http://localhost:{PORT}"
@@ -745,7 +770,7 @@ def smart_save(b):
                   (rid, co, ti, "U", url or "manual:" + rid, url, (str(it.get("comp") or "").strip()[:80] or None), shown, work, posted, today, today, "manual", flag, posted or ""))
         c.commit(); seen_ids.add(rid); seen_roles.add((norm(co), norm(ti)))
         if url: seen_urls.add(_urlkey(url))
-        if len(desc) > 200: workshop.save_doc(rid, "jd", desc)   # the resume/cover-letter workshop reads this instead of re-fetching
+        if len(desc) > 200 or (not url and len(desc) > 40): workshop.save_doc(rid, "jd", desc)   # the resume/cover-letter workshop reads this instead of re-fetching
         out["added"].append({"id": rid, "company": co, "title": ti})
     c.close(); return out
 
@@ -963,6 +988,9 @@ class H(BaseHTTPRequestHandler):
     def send(self, obj, code=200, ctype="application/json", extra=None):
         b = obj if isinstance(obj, bytes) else json.dumps(obj).encode()
         self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(b)))
+        # No other web site may show Jobby inside a frame (that would let it trick you into clicking), guess file types, or cache your data.
+        self.send_header("X-Frame-Options", "DENY"); self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff"); self.send_header("Referrer-Policy", "no-referrer"); self.send_header("Cache-Control", "no-store")
         for k, v in (extra or {}).items(): self.send_header(k, v)
         self.end_headers(); self.wfile.write(b)
     def body(self):
@@ -1102,7 +1130,9 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/sweep":
             ok = run_sweep(); return self.send({"ok": ok, "need": "search" if (not ok and not searchprefs.load()) else None})
         if p == "/api/import": return self.send({"msg": import_all()})
-        if p == "/api/score": return self.send({"ok": start_ai(score_roles, b.get("ids"))})
+        if p == "/api/score":
+            if workshop.is_manual(): return self.send({"ok": False, "msg": "Rating fit needs an AI that Jobby can talk to directly (Ollama, LM Studio or a cloud key). Click the AI button to set one up. In copy-and-paste mode, use Analyze fit on a job instead."})
+            return self.send({"ok": start_ai(score_roles, b.get("ids"))})
         if p == "/api/ai/compare":
             ms = [str(x).strip() for x in (b.get("models") or []) if str(x).strip()][:3]
             if len(ms) < 2 or not b.get("id") or workshop.is_manual(): return self.send({"ok": False, "msg": "Pick a job and two different models (not available in manual mode)."})
@@ -1114,6 +1144,16 @@ class H(BaseHTTPRequestHandler):
             conf = {k: str(v).strip() for k, v in b.items() if k in ("mode", "model", "url", "api_key_env")}
             if conf.get("mode") not in ("ollama", "openai", "anthropic", "manual"): return self.send({"ok": False, "grade": "fail", "msg": "Choose how to connect first."})
             return self.send(aisetup.test(conf, workshop.llm, workshop.parse_json))
+        if p == "/api/steps":
+            f = DATA / "config.json"; cur = json.loads(f.read_text(encoding="utf-8-sig")) if f.exists() else {}
+            new, moves, bad = steps.update(steps.load(cur), b.get("steps"))
+            if bad: return self.send({"ok": False, "msg": bad})
+            c = db()
+            for gone, to in moves.items(): c.execute("UPDATE roles SET app_status=? WHERE app_status=?", (to, gone))
+            c.commit(); c.close()
+            cur["steps"] = [{"key": k, "label": l} for k, l in new]
+            f.write_text(json.dumps(cur, indent=2), encoding="utf8")
+            return self.send({"ok": True, "moved": moves})
         if p == "/api/config":
             f = DATA / "config.json"; cur = json.loads(f.read_text(encoding="utf-8-sig")) if f.exists() else {}
             ai = {k: str(v).strip() for k, v in (b.get("ai") or {}).items() if k in ("mode", "model", "url", "api_key_env")}
@@ -1172,7 +1212,7 @@ class H(BaseHTTPRequestHandler):
             for hid in ids:
                 h = c.execute("SELECT * FROM mail_hits WHERE id=?", (hid,)).fetchone()
                 if not h: continue
-                if b.get("accept") and h["suggestion"] in STATUSES:
+                if b.get("accept") and h["suggestion"] in steps.keys(cfg()):
                     when = h["at_iso"] or datetime.now().isoformat(timespec="seconds")
                     c.execute("UPDATE roles SET app_status=?, applied_at=COALESCE(applied_at, ?) WHERE id=?", (h["suggestion"], when[:10], h["role_id"]))
                     c.execute("INSERT INTO events(role_id,at,what) VALUES(?,?,?)", (h["role_id"], when, json.dumps({"app_status": h["suggestion"], "via": "email"})))
@@ -1202,12 +1242,11 @@ class H(BaseHTTPRequestHandler):
             return self.send({"ok": d.is_dir()})
         m = re.match(r"/api/role/(.+)", p)
         if m:
-            rid = urllib.request.unquote(m.group(1)); sets = {k: v for k, v in b.items() if k in EDITABLE}
-            cur = c.execute("SELECT app_status FROM roles WHERE id=?", (rid,)).fetchone()
-            new_status = sets.get("app_status", cur["app_status"] if cur else "not_applied")
-            if sets.get("archived") in (1, True) and new_status != "not_applied":
-                sets.pop("archived"); sets.pop("archived_reason", None)  # "Not a fit" is only for roles you never applied to
-            if sets.get("app_status") == "applied" and not sets.get("applied_at"): sets["applied_at"] = date.today().isoformat()
+            rid = urllib.request.unquote(m.group(1)); sets, bad = clean_edits(b)
+            if bad: return self.send({"ok": False, "msg": bad}, 400)
+            cur = c.execute("SELECT app_status, applied_at FROM roles WHERE id=?", (rid,)).fetchone()
+            if sets.get("app_status") not in (None, "not_applied") and cur and not cur["applied_at"] and not sets.get("applied_at"):
+                sets["applied_at"] = date.today().isoformat()     # first move past "Not applied", whatever the step is called
             if sets:
                 c.execute("UPDATE roles SET " + ",".join(f"{k}=?" for k in sets) + " WHERE id=?", (*sets.values(), rid))
                 c.execute("INSERT INTO events(role_id,at,what) VALUES(?,?,?)", (rid, datetime.now().isoformat(timespec="seconds"), json.dumps(sets))); c.commit()
@@ -1219,7 +1258,13 @@ if __name__ == "__main__":
     add_starter_companies()
     if REG.is_locked(ACTIVE): pass   # data stays unreadable until the PIN is entered in the app
     try: srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
-    except OSError: open_ui(); sys.exit()
+    except OSError:
+        if jobby_already_running(): open_ui(); sys.exit()      # second double-click: just show the running Jobby
+        srv = None
+        for PORT in range(8766, 8786):                          # another program has 8765: use the next free port
+            try: srv = ThreadingHTTPServer(("127.0.0.1", PORT), H); break
+            except OSError: continue
+        if srv is None: print("Jobby could not start: ports 8765 to 8785 are all in use by other programs."); sys.exit(1)
     threading.Thread(target=scheduler, daemon=True).start()
     print(f"Jobby running at http://localhost:{PORT}  (Ctrl+C to stop)")
     if "--no-browser" not in sys.argv: open_ui()

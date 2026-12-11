@@ -229,8 +229,14 @@ def from_text(text):
                 r["title"] = l; break
     m = re.match(r"^(.*?)\s+(?:at|@)\s+(.{2,60})$", r["title"])
     if m: r["title"], r["company"] = m.group(1).strip(), r["company"] or m.group(2).strip()
+    if not r["company"] and r["title"] in lines:      # postings usually put the company on the line right under the title
+        i = lines.index(r["title"])
+        nxt = lines[i + 1] if i + 1 < len(lines) else ""
+        if (1 < len(nxt) < 50 and len(nxt.split()) <= 5 and not re.search(r"\d|,\s?[A-Z]{2}\b|\b(remote|hybrid|on-?site|full[- ]time|part[- ]time|contract)\b|[:.!?]$", nxt, re.I)
+                and not re.match(r"(?i)(about|we|our|the|job|you|location|apply)\b", nxt)):
+            r["company"] = nxt; r["notes"].append("Company is a guess from the text; check it.")
     if not r["company"]:
-        m = re.search(r"(?im)^(?:about|join)\s+([A-Z][\w&.\- ]{1,40}?)(?:[:\n]|$)", text) or re.search(r"\bat ([A-Z][\w&.\-]+(?: [A-Z][\w&.\-]+){0,3})\b", "\n".join(lines[:6]))
+        m = re.search(r"(?m)^(?:[Aa]bout|[Jj]oin)\s+(?!(?:the|this|our|us|you|a|an)\b)([A-Z][\w&.\- ]{1,40}?)(?:[:\n]|$)", text) or re.search(r"\bat ([A-Z][\w&.\-]+(?: [A-Z][\w&.\-]+){0,3})\b", "\n".join(lines[:6]))
         if m: r["company"] = m.group(1).strip(); r["notes"].append("Company is a guess from the text; check it.")
     sal = kv.get("salary") or kv.get("compensation") or kv.get("pay range") or kv.get("pay")
     if sal: r["comp"] = clean(sal, 80)
