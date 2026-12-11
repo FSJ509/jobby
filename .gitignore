@@ -15,3 +15,5 @@ config.json
 .env
 *.docx
 *.xlsx
+sourcer-search/companies.txt
+sourcer-search/.starter_added

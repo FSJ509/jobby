@@ -6,9 +6,9 @@ from datetime import date, datetime, timedelta
 from email.header import decode_header
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
-import workshop, job_alerts, smart_add, locfilter, jobfacts, searchprefs
+import workshop, job_alerts, smart_add, locfilter, jobfacts, searchprefs, dates
 import resumeimport
-from watchlist import SLUG_OK, parse_company_input, drop_slugs, workday_lines
+from watchlist import SLUG_OK, parse_company_input, drop_slugs, workday_lines, workday_lookup
 
 HERE = Path(__file__).parent
 import profiles, companynames, aisetup
@@ -72,8 +72,11 @@ def init():
     CREATE UNIQUE INDEX IF NOT EXISTS roles_url ON roles(url);
     """)
     have = {r[1] for r in c.execute("PRAGMA table_info(roles)")}
-    for col, typ in [("score", "INTEGER"), ("score_reason", "TEXT"), ("event_at", "TEXT"), ("tailor_dir", "TEXT"), ("baseline", "INTEGER DEFAULT 0")]:
+    for col, typ in [("score", "INTEGER"), ("score_reason", "TEXT"), ("event_at", "TEXT"), ("tailor_dir", "TEXT"), ("baseline", "INTEGER DEFAULT 0"),
+                     ("posted_on", "TEXT"), ("updated_on", "TEXT")]:
         if col not in have: c.execute(f"ALTER TABLE roles ADD COLUMN {col} {typ}")
+    for r in c.execute("SELECT id, posted, first_seen FROM roles WHERE posted_on IS NULL AND posted IS NOT NULL AND posted != ''").fetchall():
+        c.execute("UPDATE roles SET posted_on=? WHERE id=?", (dates.to_iso(r[1], r[2]) or "", r[0]))   # "" = checked, not readable
     workshop.init_schema(c)
     mh = {r[1] for r in c.execute("PRAGMA table_info(mail_hits)")}
     if "at_iso" not in mh: c.execute("ALTER TABLE mail_hits ADD COLUMN at_iso TEXT")
@@ -109,19 +112,22 @@ def import_csv(f, source, track_closed=True):
     existing = [(norm(x["company"]), norm(x["title"])) for x in c.execute("SELECT company,title FROM roles")] if source in ("sweep-board", "sweep-alert") else []
     for row in csv.DictReader(f.open(encoding="utf-8")):
         url = row["url"].strip(); urls.add(url)
+        posted_on = row.get("posted_on") or dates.to_iso(row.get("posted_pt"), today); updated_on = row.get("updated_on") or None
         if c.execute("SELECT 1 FROM roles WHERE url=?", (url,)).fetchone():
-            c.execute("UPDATE roles SET last_verified=?, posting_status=CASE WHEN posting_status IN ('possibly_closed','unable_to_verify') THEN 'open' ELSE posting_status END WHERE url=?", (today, url)); continue
+            c.execute("UPDATE roles SET last_verified=?, posting_status=CASE WHEN posting_status IN ('possibly_closed','unable_to_verify') THEN 'open' ELSE posting_status END, "
+                      "posted_on=CASE WHEN posted_on IS NULL OR posted_on='' THEN ? ELSE posted_on END, updated_on=COALESCE(?, updated_on) WHERE url=?",
+                      (today, posted_on, updated_on, url)); continue
         key = (norm(row["company"]), norm(row["title"]))
         if source in ("sweep-board", "sweep-alert") and key in existing: skipped += 1; continue
         verdict, lnote = locfilter.classify(row.get("location", ""), row.get("type", ""), row["title"], lconf)
         if verdict == "drop": off_area += 1; continue          # not remote and not hybrid-in-Washington
         existing.append(key)
-        c.execute("""INSERT INTO roles(id,company,title,tier,url,apply_url,remote_status,work_type,posted,first_seen,last_verified,source,flag,baseline,comp)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        c.execute("""INSERT INTO roles(id,company,title,tier,url,apply_url,remote_status,work_type,posted,first_seen,last_verified,source,flag,baseline,comp,posted_on,updated_on)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                   ("sw-" + hashlib.md5(url.encode()).hexdigest()[:12], row["company"], row["title"], "U", url, url,
                    row.get("location", ""), row.get("type", ""), row["posted_pt"], today, today, source,
                    "; ".join(x for x in (row.get("note"), "Lead title - check scope" if re.search(r"\blead\b", row["title"], re.I) else None,
-                                         lnote if verdict == "check" else None) if x) or None, base, row.get("comp") or None))
+                                         lnote if verdict == "check" else None) if x) or None, base, row.get("comp") or None, posted_on, updated_on))
         new += 1
     if urls and track_closed:
         for r in c.execute("SELECT id,url FROM roles WHERE source=? AND posting_status='open'", (source,)).fetchall():
@@ -145,6 +151,40 @@ def sweep_summary():
     return (f"Checked {n} companies: {ok_} had a readable careers page" + (f", {n - ok_} could not be read (no connection, or the board name is wrong; see the Companies page)" if n > ok_ else "")
             + f". {d.get('matching', 0)} open roles match your search ({d.get('fresh', 0)} posted in the last {d.get('hours', 24)} hours). ")
 
+def _run_step(script, timeout):
+    """Run one sweep script. Returns None when it finished, or a short reason it did not."""
+    try:
+        p = subprocess.run([sys.executable, script], cwd=HERE, capture_output=True, text=True, timeout=timeout, creationflags=NOWIN)
+        sweep_state["log"] = (sweep_state.get("log", "") + "\n" + (p.stdout + p.stderr))[-6000:]
+        if p.returncode != 0: return ((p.stderr or p.stdout).strip().splitlines() or ["unknown error"])[-1][:160]
+    except subprocess.TimeoutExpired: return f"it took longer than {timeout // 60} minutes and was stopped"
+    return None
+
+def sources_summary(step_ok=None):
+    """One plain line per source that found nothing or failed, so an empty sweep says why."""
+    step_ok = step_ok or {}; res = SWEEP_DIR / "results"; notes = []
+    def load(f):
+        try: return json.loads((res / f).read_text(encoding="utf-8"))
+        except Exception: return None
+    ex = load("extra_status.json")
+    if step_ok.get("extra"): notes.append(f"Amazon/Workday step did not finish: {step_ok['extra']}.")
+    elif ex:
+        a = ex.get("amazon") or {}
+        if a and not a.get("ok"): notes.append("Amazon could not be checked (no connection, or the site refused).")
+        bad = [w for w in ex.get("workday", []) if not w.get("ok")]
+        good = [w for w in ex.get("workday", []) if w.get("ok")]
+        if good: notes.append("Workday: " + ", ".join(f"{w['name']} {w['found']}" for w in good[:8]) + (" more" if len(good) > 8 else "") + " matching.")
+        by_err = {}
+        for w in bad: by_err.setdefault(w["error"], []).append(w["name"])
+        for err, names in by_err.items(): notes.append(f"Workday {', '.join(names[:6])}{' and more' if len(names) > 6 else ''}: {err}.")
+    bs = load("board_status.json")
+    if step_ok.get("boards"): notes.append(f"Job-board step did not finish: {step_ok['boards']}.")
+    elif bs:
+        names = {"remoteok": "Remote OK", "jobicy": "Jobicy", "adzuna": "Adzuna"}
+        down = [names.get(k, k) for k, v in bs.items() if not v.get("ok")]
+        if down: notes.append("Could not reach " + ", ".join(down) + " this time.")
+    return (" " + " ".join(notes)) if notes else ""
+
 def run_sweep():
     with lock:
         if sweep_state["running"]: return False
@@ -158,11 +198,15 @@ def run_sweep():
             p = subprocess.run([sys.executable, "sourcer_search.py", "--hours", "24"], cwd=SWEEP_DIR, capture_output=True, text=True, timeout=1800, creationflags=NOWIN)
             sweep_state["log"] = (p.stdout + p.stderr)[-3000:]
             career = sweep_summary() if p.returncode == 0 else "The career-page step did not finish (" + ((p.stderr or p.stdout).strip().splitlines() or ["unknown error"])[-1][:160] + "). "
+            res = SWEEP_DIR / "results"
+            for f in ("extra_status.json", "board_status.json"):
+                try: (res / f).unlink()
+                except OSError: pass
             sweep_state["msg"] = "Checking Amazon / Workday..."
-            subprocess.run([sys.executable, "extra_sources.py"], cwd=HERE, capture_output=True, text=True, timeout=600, creationflags=NOWIN)
+            step_ok = {"extra": _run_step("extra_sources.py", 600), "boards": None}
             sweep_state["msg"] = "Checking job boards and verifying leads on company sites..."
-            subprocess.run([sys.executable, "board_sources.py"], cwd=HERE, capture_output=True, text=True, timeout=1500, creationflags=NOWIN)
-            sweep_state["msg"] = "Sweep done. " + career + import_all()
+            step_ok["boards"] = _run_step("board_sources.py", 1500)
+            sweep_state["msg"] = "Sweep done. " + career + import_all() + sources_summary(step_ok)
             try: enrich_roles(40)
             except Exception: pass
             meta_set("last_sweep", date.today().isoformat())
@@ -696,9 +740,9 @@ def smart_save(b):
         work = "Contract" if re.search(r"\bcontract", ti, re.I) or re.search(r"(?i)(employment|job|work)\s*type\s*[:\-]\s*contract", desc) else ""
         posted = it.get("posted") if re.match(r"^\d{4}-\d{2}-\d{2}$", str(it.get("posted") or "")) else None
         flag = ("Manager/Director-level title - check scope" if OUT_OF_SCOPE.search(ti) else "Lead title - check scope" if re.search(r"\blead\b", ti, re.I) else None)
-        c.execute("""INSERT INTO roles(id,company,title,tier,url,apply_url,comp,remote_status,work_type,posted,first_seen,last_verified,source,flag)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                  (rid, co, ti, "U", url or "manual:" + rid, url, (str(it.get("comp") or "").strip()[:80] or None), shown, work, posted, today, today, "manual", flag))
+        c.execute("""INSERT INTO roles(id,company,title,tier,url,apply_url,comp,remote_status,work_type,posted,first_seen,last_verified,source,flag,posted_on)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                  (rid, co, ti, "U", url or "manual:" + rid, url, (str(it.get("comp") or "").strip()[:80] or None), shown, work, posted, today, today, "manual", flag, posted or ""))
         c.commit(); seen_ids.add(rid); seen_roles.add((norm(co), norm(ti)))
         if url: seen_urls.add(_urlkey(url))
         if len(desc) > 200: workshop.save_doc(rid, "jd", desc)   # the resume/cover-letter workshop reads this instead of re-fetching
@@ -744,15 +788,17 @@ def watch_view():
     rows = []
     for sl in watch_slugs():
         b = st.get(sl)
-        rows.append({"slug": sl, "status": "unchecked" if not b else ("working" if b.get("ats") else "notfound"),
-                     "ats": (b or {}).get("ats", []), "open": (b or {}).get("open")})
+        st_ = "unchecked" if not b else ("working" if b.get("ats") else "notfound")
+        rows.append({"slug": sl, "status": st_, "ats": (b or {}).get("ats", []), "open": (b or {}).get("open"),
+                     "why": "No Greenhouse, Lever or Ashby job board uses this name. The company may use another hiring system, or the name is spelled differently on its job board." if st_ == "notfound" else ""})
     try: wst = json.loads((SWEEP_DIR / "state.json").read_text(encoding="utf-8")).get("workday", {})
     except Exception: wst = {}
     try: wl = workday_lines(WD_FILE.read_text(encoding="utf-8")) if WD_FILE.exists() else []
     except Exception: wl = []
     for t, w, site, name in wl:
-        key = f"wd:{t.lower()}|{w.lower()}|{site}"; o = wst.get(key, {}).get("open")
-        rows.append({"slug": key, "name": f"{name} (Workday)", "status": "working" if o is not None else "unchecked", "ats": ["wd"], "open": o})
+        key = f"wd:{t.lower()}|{w.lower()}|{site}"; e = wst.get(key, {}); o = e.get("open")
+        st_ = "notfound" if e.get("error") else ("working" if o is not None or e.get("checked") else "unchecked")
+        rows.append({"slug": key, "name": f"{name} (Workday)", "status": st_, "ats": ["wd"], "open": o, "why": (e.get("error") or "")[:1].upper() + (e.get("error") or "")[1:]})
     try: last = json.loads((SWEEP_DIR / "results" / "last_run.json").read_text(encoding="utf-8"))
     except Exception: last = None
     return {"companies": rows, "last_run": last, "suggest": [x for x in SUGGEST_COMPANIES if x not in {r["slug"] for r in rows}], "sweeps": SWEEPS,
@@ -765,25 +811,51 @@ def _try_board(slug, ats_list, S):
         except Exception: continue
     return None, 0
 
+WD_DIRECTORY_FILE = HERE / "workday_directory.json"
+def workday_directory():
+    try: return json.loads(WD_DIRECTORY_FILE.read_text(encoding="utf-8")).get("companies", {})
+    except Exception: return {}
+
+STARTER_FILE = SWEEP_DIR / "companies.starter.txt"
+STARTER_MARK = SWEEP_DIR / ".starter_added"
+def add_starter_companies():
+    """A new install starts with a checked list of companies, so the first sweep finds something. Only once: if the person
+    later empties the list on purpose, it stays empty. The list is kept out of the download, so updating Jobby never overwrites it."""
+    try:
+        if STARTER_MARK.exists() or watch_slugs() or not STARTER_FILE.exists(): return False
+        (SWEEP_DIR / "companies.txt").write_text(STARTER_FILE.read_text(encoding="utf-8"), encoding="utf-8")
+        if not WD_FILE.exists():
+            WD_FILE.parent.mkdir(parents=True, exist_ok=True)
+            d = workday_directory()
+            WD_FILE.write_text("# Workday careers sites Jobby watches: tenant|wdN|site|Company name\n" + "".join(
+                f"{e['site']}|{n}\n" for n, e in d.items() if e.get("starter")), encoding="utf-8")
+        STARTER_MARK.write_text(date.today().isoformat(), encoding="utf-8")
+        return True
+    except OSError: return False
+
 def add_companies(text):
     from concurrent.futures import ThreadPoolExecutor
-    entries = parse_company_input(text); S = _sweep_mod(); have = set(watch_slugs())
+    entries = parse_company_input(text); S = _sweep_mod(); have = set(watch_slugs()); wdir = workday_directory()
     try: have_wd = {f"wd:{t.lower()}|{w.lower()}|{x}" for t, w, x, _ in workday_lines(WD_FILE.read_text(encoding="utf-8"))} if WD_FILE.exists() else set()
     except Exception: have_wd = set()
     def one(e):
         label, guesses, hint, bad = e
         if bad: return {"input": label, "ok": False, "msg": bad}
+        known = workday_lookup(label, wdir) if not hint else None
+        if known: hint, guesses = "wd", [f"{known[1]}|{known[2]}|{known[3]}"]
         if hint == "wd":
-            t, w, site = guesses[0].split("|"); key = f"wd:{t}|{w}|{site}"
+            t, w, site = guesses[0].split("|"); key = f"wd:{t}|{w}|{site}"; disp = known[0] if known else t.replace("-", " ").title()
             if key in have_wd: return {"input": label, "ok": True, "already": True, "slug": key, "msg": "Already on your list."}
             n = workday_count(t, w, site)
+            if n is None and known: return {"input": label, "ok": False, "msg": f"{disp} uses Workday, but its site did not answer Jobby just now (some sites limit automated checks). Try again in a few minutes, or open {disp}'s careers page, click into the job list, and paste that address."}
             if n is None: return {"input": label, "ok": False, "msg": "Could not read that Workday site. Check the link opens the company's job list, and that you are connected to the internet."}
-            return {"input": label, "ok": True, "slug": key, "ats": "wd", "open": n, "wd": (t, w, site), "msg": f"Found {t} on Workday: {n} open roles in total."}
-        for sl in guesses:
+            return {"input": label, "ok": True, "slug": key, "ats": "wd", "open": n, "wd": (t, w, site, disp), "msg": f"Found {disp} on Workday: {n} open roles in total."}
+        for i, sl in enumerate(guesses):
             if sl in have: return {"input": label, "ok": True, "already": True, "slug": sl, "msg": f"Already on your list ({sl})."}
             ats, n = _try_board(sl, [hint] if hint else list(S.FETCHERS), S)
+            if ats and n == 0 and i > 0: continue     # "Acme Widgets" -> an empty board called "acme" is probably someone else
             if ats: return {"input": label, "ok": True, "slug": sl, "ats": ats, "open": n, "msg": f"Found {sl} on {ATS_NAMES[ats]}: {n} open roles in total."}
-        return {"input": label, "ok": False, "msg": "No Greenhouse, Lever or Ashby careers page found under that name (Workday companies need their careers link). Try the exact name from the company's job-page address (for example jobs.lever.co/NAME), or paste that link."}
+        return {"input": label, "ok": False, "msg": "No Greenhouse, Lever or Ashby careers page found under that name, and it is not in Jobby's list of Workday employers. If the company uses Workday, paste its careers link. Otherwise try the exact name from the company's job-page address (for example jobs.lever.co/NAME)."}
     with ThreadPoolExecutor(max_workers=6) as ex: res = list(ex.map(one, entries))
     new_all = [r for r in res if r["ok"] and not r.get("already")]
     new_wd = [r for r in new_all if r.get("ats") == "wd"]; new = [r for r in new_all if r.get("ats") != "wd"]
@@ -791,7 +863,7 @@ def add_companies(text):
         WD_FILE.parent.mkdir(parents=True, exist_ok=True)
         old_t = WD_FILE.read_text(encoding="utf-8") if WD_FILE.exists() else ""
         with open(WD_FILE, "a", encoding="utf-8") as h:
-            h.write(("" if old_t.endswith("\n") or not old_t else "\n") + "".join(f"{t}|{w}|{x}|{re.sub(r'[|]', ' ', t).replace('-', ' ').title()}\n" for t, w, x in (r["wd"] for r in new_wd)))
+            h.write(("" if old_t.endswith("\n") or not old_t else "\n") + "".join(f"{t}|{w}|{x}|{re.sub(r'[|]', ' ', nm)}\n" for t, w, x, nm in (r["wd"] for r in new_wd)))
         try:
             sf = SWEEP_DIR / "state.json"; st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
             for r in new_wd: st.setdefault("workday", {})[r["slug"]] = {"open": r["open"], "checked": datetime.now().astimezone().isoformat()}
@@ -1144,6 +1216,7 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     bind(REG.reg["active"])
+    add_starter_companies()
     if REG.is_locked(ACTIVE): pass   # data stays unreadable until the PIN is entered in the app
     try: srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
     except OSError: open_ui(); sys.exit()

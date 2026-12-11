@@ -49,6 +49,22 @@ def parse_company_input(text):
 
 
 
+def _key(name): return re.sub(r"[^a-z0-9]", "", re.sub(r"\b(inc|llc|ltd|corp|corporation|company|co)\b\.?", "", (name or "").lower()))
+
+
+def workday_lookup(name, directory):
+    """A typed company name -> (display name, tenant, wdN, site) from the built-in Workday directory, or None.
+    directory is the "companies" part of workday_directory.json."""
+    k = _key(name)
+    if not k: return None
+    for disp, e in (directory or {}).items():
+        if k in {_key(disp)} | {_key(a) for a in e.get("aliases", [])}:
+            p = str(e.get("site", "")).split("|")
+            if len(p) == 3 and re.fullmatch(r"[a-z0-9-]{1,60}", p[0]) and re.fullmatch(r"wd\d{1,3}", p[1]) and WD_SITE_OK.match(p[2]):
+                return disp, p[0], p[1], p[2]
+    return None
+
+
 def drop_slugs(text, drop):
     """Remove board names from companies.txt text, keeping comments and other names. Returns (new text, how many removed)."""
     out, n = [], 0

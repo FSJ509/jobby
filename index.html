@@ -153,13 +153,14 @@ a{color:var(--ac);text-decoration:none;font-weight:500}a:hover{text-decoration:u
 @media(max-width:900px){.mnav{display:block}}
 .nav:focus-visible,.side-btn:focus-visible,.chip:focus-visible,button:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 .welcome{max-width:560px;margin:34px auto;text-align:left;line-height:1.55}.welcome h3{margin:0 0 8px;font-size:18px}.welcome ol{padding-left:20px;margin:10px 0}.welcome li{margin:7px 0}
+.fbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 28px 0;font-size:13px;color:var(--mu)}.fbar select,.fbar input{font-size:13px;padding:4px 8px;max-width:220px}.dt{color:var(--mu);font-size:12px;margin-left:4px}
 </style></head><body>
 <aside><div class="logo"><img src="/icon.svg" alt="" style="width:26px;height:26px;vertical-align:middle;margin-right:8px;border-radius:6px">Jobby</div>
 <div id="nav"></div><div class="sp"></div>
 <button class="side-btn" id="profbtn" title="Switch or manage profiles">👤 Switch profile</button><button class="side-btn" id="theme">☾ Theme</button><button class="side-btn" id="quitbtn" title="Stop Jobby and close it completely">⏻ Quit Jobby</button></aside>
 <div class="wrap"><div class="top"><h2 id="vt">Inbox</h2><select id="mnav" class="mnav" aria-label="Go to"></select><span class="profchip" id="profchip" title="Click to switch or manage profiles"></span><div class="search"><input id="q" placeholder="Search…  ( / )"></div>
-<span id="chips"></span><select id="sort"><option value="touch">Last touch</option><option value="seen">First seen</option><option value="score">AI score</option><option value="company">Company</option><option value="tier">Tier</option></select><span id="msg" style="color:var(--mu);font-size:13px"></span></div>
-<div class="toolbar" id="toolbar"><button class="p" id="sweep">⟳ Run sweep</button><button id="srchbtn" title="Choose which job titles Jobby looks for, and whether you want full-time, part-time or contract work.">⚙ Search settings</button><button id="addbtn">+ Add a job</button><button id="score" title="Gives every open role that has no score yet a fit rating from 0 to 100, based on your profile. The rating shows as the ring on each row. Runs on your computer.">★ Rate job fit (0–100)</button><button id="imp">Import latest results</button><button id="aichip" title="How Jobby connects to an AI. Click to set up or change it."></button><div class="sub" id="lastsweep"></div></div><div class="stats" id="stats"></div><div id="pols"></div><div class="scroll" id="main"></div></div>
+<span id="chips"></span><select id="sort" aria-label="Sort by"><option value="posted">Newest posted</option><option value="updated">Recently updated</option><option value="touch">Last touch</option><option value="seen">First seen by Jobby</option><option value="score">AI score</option><option value="company">Company A–Z</option><option value="tier">Tier</option><option value="oldest">Oldest posted</option></select><span id="msg" style="color:var(--mu);font-size:13px"></span></div>
+<div class="toolbar" id="toolbar"><button class="p" id="sweep">⟳ Run sweep</button><button id="srchbtn" title="Choose which job titles Jobby looks for, and whether you want full-time, part-time or contract work.">⚙ Search settings</button><button id="addbtn">+ Add a job</button><button id="score" title="Gives every open role that has no score yet a fit rating from 0 to 100, based on your profile. The rating shows as the ring on each row. Runs on your computer.">★ Rate job fit (0–100)</button><button id="imp">Import latest results</button><button id="aichip" title="How Jobby connects to an AI. Click to set up or change it."></button><div class="sub" id="lastsweep"></div></div><div class="fbar" id="fbar"></div><div class="stats" id="stats"></div><div id="pols"></div><div class="scroll" id="main"></div></div>
 <div class="mv" id="mv"><div class="mvbox"><div class="mvhead"><div><h3>Match view</h3><div class="sub" id="mvt"></div></div><div class="legend" id="mvleg"></div><button id="mvx" onclick="mvClose()">✕</button></div><div class="mvbody"><div class="mvjd" id="mvjd"></div><div class="mvside" id="mvside"></div></div></div></div>
 <div class="pfov" id="pfov"></div><div class="scrim" id="scrim"></div><div class="drawer" id="drawer"></div><div class="toast" id="toast"></div>
 <div class="drawer" id="adddr" style="gap:10px"><h3>Add a job</h3><div class="lbl">Paste a job link, several links (one per line), or the whole posting text</div><textarea id="a_in" placeholder="https://jobs.lever.co/…   or paste the posting here" style="min-height:120px"></textarea><label style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--mu)"><input type="checkbox" id="a_ai" checked style="width:auto">Let my AI fill in blanks (only if something is missing)</label><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="p" id="a_read">Read it</button><button id="a_hand">Enter by hand</button><button id="a_x">Cancel</button></div><div id="a_prev" style="display:flex;flex-direction:column;gap:10px"></div></div>
@@ -169,6 +170,10 @@ const _fetch=window.fetch.bind(window);
 window.fetch=async(u,o={})=>{const api=typeof u=='string'&&u.startsWith('/api/')&&!u.startsWith('/api/profiles');
  if(api&&PROFID)o={...o,headers:{...(o.headers||{}),'X-Profile':PROFID}};
  const r=await _fetch(u,o);if(api&&r.status==423)profOpen(true);else if(api&&r.status==409)location.reload();return r};
+const FKEY='jobby.filters';let FL=Object.assign({within:'',company:'',loc:''},JSON.parse(localStorage.getItem(FKEY)||'{}'));const saveFL=()=>localStorage.setItem(FKEY,JSON.stringify({...FL,sort:$('sort').value}));
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.slice(0,10).split('-');return MON[+m-1]+' '+(+dd)+(D.today&&y!=D.today.slice(0,4)?', '+y:'')};
+const postedOn=r=>r.posted_on||'';
 let D={roles:[],policies:[],statuses:[],events:[],company_notes:{},mail:[],today:""},view='all',open_=null,openCo=null,filt={remote:0,hybrid:0,contract:0,boards:0,A:0,B:0,C:0};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -194,6 +199,13 @@ function filtered(){const q=$('q').value.toLowerCase(),so=$('sort').value;
  let L=D.roles.filter(VIEWS[view][1]).filter(r=>!q||(r.company+' '+r.title+' '+(r.notes||'')).toLowerCase().includes(q));
  for(const k of['remote','hybrid','contract'])if(filt[k])L=L.filter(r=>T(r).includes(k));if(filt.boards)L=L.filter(r=>['sweep-board','sweep-alert'].includes(r.source));if(filt.missing)L=L.filter(r=>(r.missing||[]).length);
  const tiers=['A','B','C'].filter(t=>filt[t]);if(tiers.length)L=L.filter(r=>tiers.includes(r.tier));
+ if(FL.within){const c=new Date(D.today+'T12:00:00');c.setDate(c.getDate()-(+FL.within));const cut=c.toISOString().slice(0,10);L=L.filter(r=>postedOn(r)&&postedOn(r)>=cut)}
+ if(FL.company)L=L.filter(r=>r.company==FL.company);
+ if(FL.loc){const w=FL.loc.toLowerCase();L=L.filter(r=>((r.remote_status||'')+' '+(r.work_type||'')+' '+JSON.stringify(r.facts||{})).toLowerCase().includes(w))}
+ const byDate=(k,dir)=>(a,b)=>{const x=k(a),y=k(b);if(!x&&!y)return 0;if(!x)return 1;if(!y)return -1;return dir*y.localeCompare(x)};
+ if(so=='posted')return L.sort((a,b)=>byDate(postedOn,1)(a,b)||a.company.localeCompare(b.company));
+ if(so=='oldest')return L.sort((a,b)=>byDate(postedOn,-1)(a,b)||a.company.localeCompare(b.company));
+ if(so=='updated')return L.sort((a,b)=>byDate(r=>r.updated_on||'',1)(a,b)||byDate(postedOn,1)(a,b));
  L.sort((a,b)=>so=='touch'?(b.last_touch||b.first_seen||'').localeCompare(a.last_touch||a.first_seen||''):so=='company'?a.company.localeCompare(b.company):so=='tier'?(a.tier||'Z').localeCompare(b.tier||'Z'):so=='score'?(b.score??-1)-(a.score??-1):(b.first_seen||'').localeCompare(a.first_seen||'')||a.company.localeCompare(b.company));return L}
 function render(){
  $('nav').innerHTML=Object.entries(VIEWS).map(([k,v])=>`<div class="nav ${k==view?'on':''}" data-v="${k}" tabindex="0" role="button"><span>${ICONS[k]||''}${v[0]}</span><b>${D.roles.filter(v[1]).length}</b></div>`).join('')+'<hr style="border:0;border-top:1px solid var(--bd);width:100%">'+
@@ -201,13 +213,22 @@ function render(){
  $('vt').textContent=VIEWS[view]?VIEWS[view][0]:SPECIAL[view];$('vt').title='';{const mn=$('mnav');mn.innerHTML=Object.entries(VIEWS).map(([k,v])=>`<option value="${k}" ${k==view?'selected':''}>${v[0]}</option>`).join('')+Object.entries(SPECIAL).map(([k,v])=>`<option value="${k}" ${k==view?'selected':''}>${v}</option>`).join('');mn.onchange=()=>{view=mn.value;render()}}
  $('lastsweep').innerHTML=(D.last_sweep?'Last sweep: '+D.last_sweep+(D.cfg&&D.cfg.auto_sweep?' · auto '+D.cfg.sweep_time:''):'No sweep yet')+'<br>'+(D.last_mail_scan?'Email scanned: '+D.last_mail_scan.replace('T',' '):D.imap?'Email not scanned yet':'Email not set up');
  const special=!VIEWS[view];
- $('chips').style.display=$('sort').style.display=$('stats').style.display=special?'none':'';
+ $('chips').style.display=$('sort').style.display=$('stats').style.display=$('fbar').style.display=special?'none':'';
+ if(!special){const cos=[...new Set(D.roles.filter(VIEWS[view][1]).map(r=>r.company))].sort((a,b)=>a.localeCompare(b));if(FL.company&&!cos.includes(FL.company))cos.unshift(FL.company);
+  const any=FL.within||FL.company||FL.loc;
+  $('fbar').innerHTML=`<span>Posted</span><select id="f_within" aria-label="Posted within"><option value="">any time</option>${[[1,'in the last day'],[3,'in the last 3 days'],[7,'in the last week'],[14,'in the last 2 weeks'],[30,'in the last month']].map(([v,t])=>`<option value="${v}" ${FL.within==v?'selected':''}>${t}</option>`).join('')}</select>
+  <span>Company</span><select id="f_co" aria-label="Company"><option value="">all companies</option>${cos.map(c=>`<option ${c==FL.company?'selected':''}>${esc(c)}</option>`).join('')}</select>
+  <span>Location</span><input id="f_loc" placeholder="e.g. remote, Seattle" value="${esc(FL.loc)}" aria-label="Location contains">
+  ${any?'<button id="f_clear" style="font-size:12px;padding:3px 10px">Clear filters</button>':''}<span id="f_n"></span>`;
+  $('f_within').onchange=e=>{FL.within=e.target.value;saveFL();render()};$('f_co').onchange=e=>{FL.company=e.target.value;saveFL();render()};
+  $('f_loc').onchange=e=>{FL.loc=e.target.value.trim();saveFL();render()};
+  if($('f_clear'))$('f_clear').onclick=()=>{FL={within:'',company:'',loc:''};saveFL();render()};}
  $('chips').innerHTML=['remote','hybrid','contract','boards','missing','A','B','C'].map(k=>`<span class="chip ${filt[k]?'on':''}" data-c="${k}">${k=='missing'?'Missing details':k.length>1?lbl(k):'Tier '+k}</span>`).join(' ');
  const A=D.roles.filter(r=>!r.archived);
  $('stats').innerHTML=[['New today',A.filter(isNew).length,'new'],['Open to apply',A.filter(r=>!closed(r)&&r.app_status=='not_applied').length,'inbox'],['In pipeline',A.filter(r=>r.app_status!='not_applied').length,'pipeline'],['Follow-ups due',A.filter(due).length,'followup'],['Possibly closed',A.filter(closed).length,'closed']].map(s=>`<div class="stat" data-v="${s[2]}"><b>${s[1]}</b><span>${s[0]}</span></div>`).join('');
  $('pols').innerHTML=special?'':(!special&&D.enrich_pending>(D.enrich_dismissed||0)&&['all','new','inbox'].includes(view)?`<div class="banner" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span><b>${D.enrich_pending}</b> roles have details I have not found yet${Object.entries(D.enrich_kinds||{}).length?': '+Object.entries(D.enrich_kinds).map(([k,n])=>`<b>${n}</b> ${esc(k.toLowerCase())}`).join(' · '):''}. The roles are marked below; use the “Missing details” filter to see them.</span><button class="p" id="enrich_go">Dig deeper</button><button id="enrich_dis">Dismiss</button><span class="sub" id="enrich_msg"></span></div>`:'')+(!special&&D.outside_count&&['all','new','inbox'].includes(view)?`<div class="banner" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span><b>${D.outside_count}</b> roles from your sweeps are outside remote / Washington.</span><button class="p" id="hide_out">Move them to “Outside my area”</button></div>`:'');
  if(view=='kb')return renderKB();if(view=='stats')return renderStats();if(view=='companies')return renderCompanies();if(view=='mail')return renderMail();
- const L=filtered();
+ const L=filtered();if($('f_n'))$('f_n').textContent=(FL.within||FL.company||FL.loc)?`Showing ${L.length} of ${D.roles.filter(VIEWS[view][1]).length}`:'';
  if(view=='pipeline'){const sts=D.statuses.filter(s=>s!='not_applied');
   $('main').innerHTML=`<div class="board">${sts.map(s=>`<div class="col" data-s="${s}"><h4>${lbl(s)}<span>${L.filter(r=>r.app_status==s).length}</span></h4>${L.filter(r=>r.app_status==s).map(r=>`<div class="kc" draggable="true" data-id="${esc(r.id)}"><div class="ti">${esc(r.title)}</div><div class="sub">${esc(r.company)} <span class="tier t${r.tier}">${r.tier}</span>${r.followup?`<span class="pill ${due(r)?'w':''}">↻ ${r.followup}</span>`:''}</div></div>`).join('')}</div>`).join('')}</div>`;return}
  $('main').innerHTML=L.map(row).join('')||(D.roles.length?'<div class="empty">Nothing matches here. Try clearing the search or the filters above.</div>':`<div class="card welcome"><h3>Welcome to Jobby</h3><div class="sub">Three steps get you going. Everything stays on this computer.</div><ol><li><b>Add your experience.</b> Open <a href="#" data-v="kb">Knowledge</a> and import your resume (a PDF, Word or text file, or paste it). Jobby only ever words things from facts you gave it.</li><li><b>Find jobs.</b> Click <b>⚙ Search settings</b> and choose the job titles you want, add companies on the <a href="#" data-v="companies">Companies</a> page, then click <b>Run sweep</b>. Or click <b>+ Add a job</b> and paste any link or posting.</li><li><b>Optional: connect an AI</b> with the <b>AI … Set up</b> button. Most features work without one.</li></ol></div>`)}
@@ -225,7 +246,7 @@ function row(r){const t=T(r),p=[];
  if(closed(r))p.push(`<span class="pill r">${lbl(r.posting_status)}</span>`);else if(r.posting_status=='unable_to_verify')p.push('<span class="pill w">Unverified</span>');
  {const pl=polOf(r);if(pl)p.push(`<span class="pill w" title="${polText(pl)}">⚠ Limit ${pl.used}/${pl.max_apps} per ${pl.window_months} mo</span>`)}if(r.flag)p.push('<span class="pill w">⚑ Flag</span>');if(r.folder)p.push(`<span class="pill g">${aiDraft(r)?'AI draft':'✓ Tailored'}</span>`);if(due(r))p.push('<span class="pill w">Follow-up due</span>');
  return `<div class="row ${r.archived?'arch':''}" data-id="${esc(r.id)}"><div class="av" style="background:${col(r.company)}">${esc(r.company[0].toUpperCase())}</div>
- <div><div class="ti">${esc(r.title)}</div><div class="sub"><span class="tier t${r.tier}">${r.tier}</span><span>${esc(r.company)}</span>${p.join('')}</div>${factsLine(r)}</div>
+ <div><div class="ti">${esc(r.title)}</div><div class="sub"><span class="tier t${r.tier}">${r.tier}</span><span>${esc(r.company)}</span>${p.join('')}${postedOn(r)?`<span class="dt" title="Posted ${esc(postedOn(r))}${r.updated_on?' · updated '+esc(r.updated_on):''}">Posted ${fmtD(postedOn(r))}${r.updated_on&&r.updated_on!=postedOn(r)?' · Updated '+fmtD(r.updated_on):''}</span>`:''}</div>${factsLine(r)}</div>
  <div class="meta">${r.score!=null?`<div class="ring" style="--v:${r.score};--c:${r.score>=75?'var(--ok)':r.score>=50?'var(--warn)':'var(--bad)'}" title="AI fit ${r.score}/100 — ${esc(r.score_reason)}"><b>${r.score}</b></div>`:''}<div class="comp">${r.last_touch?`Last touch<br><b>${ago(r.last_touch)}</b>`:`<span style="opacity:.7">No contact yet</span>`}</div></div><select data-st="${esc(r.id)}" data-stage="${r.app_status}">${D.statuses.map(s=>`<option value="${s}" ${s==r.app_status?'selected':''}>${lbl(s)}</option>`).join('')}</select></div>`}
 function renderStats(){
  const R=D.roles.filter(r=>r.app_status!='not_applied'),n=R.length,order=D.statuses.filter(s=>s!='not_applied');
@@ -276,7 +297,8 @@ function showDrawer(id){const r=D.roles.find(x=>x.id==id);if(!r)return;open_=id;
  $('drawer').innerHTML=`<div style="display:flex;justify-content:space-between"><span class="tier t${r.tier}" id="dt" style="cursor:pointer;align-self:center" title="change tier">Tier ${r.tier}</span><button id="dx">✕</button></div>
  <div><h3>${esc(r.title)}</h3><div class="sub" style="font-size:14px"><a href="#" id="dco">${esc(r.company)}</a> · ${esc(r.source||'')}</div></div>
  ${r.score!=null?`<div class="flagbox" style="background:var(--acs);border-color:transparent"><b>AI fit ${r.score}/100</b> — ${esc(r.score_reason)}</div>`:''}
- <div class="grid2"><div><div class="lbl">Comp</div>${esc(r.comp||'—')}</div><div><div class="lbl">Posted / first seen</div>${esc(r.posted||r.first_seen||'—')}</div></div>
+ <div class="grid2"><div><div class="lbl">Comp</div>${esc(r.comp||'—')}</div><div><div class="lbl">Posted</div>${postedOn(r)?fmtD(postedOn(r))+' <span class="sub">('+ago(postedOn(r))+')</span>':esc(r.posted||'Not reported')}</div></div>
+ <div class="grid2"><div><div class="lbl">Last updated by the company</div>${r.updated_on?fmtD(r.updated_on)+' <span class="sub">('+ago(r.updated_on)+')</span>':'<span class="sub">Not reported by this job site</span>'}</div><div><div class="lbl">First seen by Jobby</div>${r.first_seen?fmtD(r.first_seen):'—'}</div></div>
  ${polOf(r)?`<div class="banner">${polText(polOf(r))}</div>`:''}<div><div class="lbl">Where &amp; how</div>${factsLine(r)}${(r.missing||[]).length?`<div class="sub" style="margin-top:6px">Details not found yet: ${r.missing.map(esc).join(', ')}</div>`:''}<div class="sub" style="margin-top:6px">${esc(r.remote_status||'')}</div></div>${r.flag?`<div class="flagbox">⚑ ${esc(r.flag)}</div>`:''}
  <div class="grid2"><div><div class="lbl">Status</div><select id="ds">${D.statuses.map(s=>`<option value="${s}" ${s==r.app_status?'selected':''}>${lbl(s)}</option>`).join('')}</select></div>
  <div><div class="lbl">Follow-up</div><input type="date" id="df" value="${r.followup||''}"></div></div>
@@ -380,7 +402,7 @@ document.addEventListener('click',e=>{
  if(e.target.closest('[data-st]')||e.target.closest('.drawer'))return;
  const r=e.target.closest('.row,.kc');if(r&&r.dataset.id)showDrawer(r.dataset.id)});
 document.addEventListener('change',e=>{if(e.target.dataset.st)upd(e.target.dataset.st,{app_status:e.target.value})});
-$('q').oninput=render;$('sort').onchange=render;$('scrim').onclick=closeD;
+$('q').oninput=render;if(FL.sort)$('sort').value=FL.sort;$('sort').onchange=()=>{saveFL();render()};$('scrim').onclick=closeD;
 document.addEventListener('keydown',e=>{if(e.key=='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('q').focus()}if(e.key=='Escape'){closeD();const o=$('pfov');if(o&&o.classList.contains('on')){const x=o.querySelector('[id$=_x]');if(x)x.click()}}if((e.key=='Enter'||e.key==' ')&&e.target.classList&&e.target.classList.contains('nav')){e.preventDefault();e.target.click()}});
 document.addEventListener('dragstart',e=>{const k=e.target.closest('.kc');if(k)e.dataTransfer.setData('id',k.dataset.id)});
 document.addEventListener('dragover',e=>{const c=e.target.closest('.col');if(c){e.preventDefault();c.classList.add('over')}});
@@ -634,20 +656,29 @@ async function searchOpen(first){const s=await (await fetch('/api/search/setup')
    if(!r.ok){st.msg=r.msg||'Could not save.';draw();return}ov.classList.remove('on');toast('Search saved');if(view=='companies')watchLoad()}}
  draw()}
 // ---------------- Companies Jobby watches ----------------
-let WATCH=null,WADD='';
+let WATCH=null,WADD='',WF={q:'',st:'',so:'name'};
 async function watchLoad(){const box=$('watchbox');if(!box)return;WATCH=await (await fetch('/api/companies/watch')).json();watchDraw()}
+function wfList(c){const q=WF.q.toLowerCase(),rank={notfound:0,unchecked:1,working:2};let L=c.filter(x=>(!WF.st||x.status==WF.st)&&(!q||(x.name||x.slug).toLowerCase().includes(q)));
+ return L.sort((a,b)=>WF.so=='open'?(b.open??-1)-(a.open??-1):WF.so=='status'?rank[a.status]-rank[b.status]:(a.name||a.slug).localeCompare(b.name||b.slug))}
 function watchDraw(){const box=$('watchbox');if(!box||!WATCH)return;const c=WATCH.companies,n=k=>c.filter(x=>x.status==k).length,lr=WATCH.last_run;
- const lab={working:'working',notfound:'not found',unchecked:'not checked yet'};
+ const lab={working:'working',notfound:"can't read",unchecked:'not checked yet'};
  box.innerHTML=`<h4>Companies Jobby watches (${c.length})</h4>
- <div class="sub">Each sweep reads these companies' own career pages. ${c.length?`<b>${n('working')}</b> working, <b>${n('notfound')}</b> not found, <b>${n('unchecked')}</b> not checked yet.`:'You have not added any yet.'}${lr?` Last sweep: ${lr.matching} open roles matched your search.`:''}</div>
+ <div class="sub">Each sweep reads these companies' own career pages. ${c.length?`<b>${n('working')}</b> working, <b>${n('notfound')}</b> Jobby can't read, <b>${n('unchecked')}</b> not checked yet.`:'You have not added any yet.'}${lr?` Last sweep: ${lr.matching} open roles matched your search.`:''}</div>
  <div class="lbl" style="margin-top:8px">Add companies (names or career-page links, one per line)</div>
  <textarea id="wa_t" rows="3" style="width:100%" placeholder="Stripe&#10;https://jobs.lever.co/palantir&#10;https://boards.greenhouse.io/airbnb&#10;https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite">${esc(WADD)}</textarea>
  <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap"><button class="p" id="wa_go">Add and check</button><span class="sub" id="wa_msg"></span></div>
  <div id="wa_out"></div>
  <div class="sub" style="margin-top:6px">Not sure of a company's name on its job board? Open the company's careers page, click any job, and paste the address from your browser. Jobby reads the name from it, and understands Greenhouse, Lever, Ashby and Workday links. Companies with their own custom careers site (like Google) cannot be watched; use + Add a job for those.</div>
  ${WATCH.suggest.length&&c.length<30?`<div class="lbl" style="margin-top:8px">Ideas to try (checked before they are added)</div><div style="display:flex;gap:6px;flex-wrap:wrap">${WATCH.suggest.slice(0,12).map(x=>`<button data-sg="${esc(x)}" style="font-size:12px;padding:3px 9px">+ ${esc(x)}</button>`).join('')}</div>`:''}
- ${c.length?`<details style="margin-top:8px"><summary>Show the list (${c.length})</summary><div style="max-height:260px;overflow:auto;margin-top:6px">${c.map(x=>`<div class="pfrow" style="display:flex;gap:8px;align-items:center;padding:3px 0"><b style="flex:1">${esc(x.name||x.slug)}</b><span class="pill ${x.status=='working'?'g':x.status=='notfound'?'w':''}">${lab[x.status]}${x.status=='working'&&x.open!=null?' · '+x.open+' open':''}</span><button data-rm="${esc(x.slug)}" style="font-size:12px;padding:2px 8px" title="Stop watching ${esc(x.name||x.slug)}">Remove</button></div>`).join('')}</div>${n('notfound')?`<button id="wa_rmnf" style="margin-top:6px;font-size:12px">Remove all “not found”</button>`:''}</details>`:''}`;
+ ${c.length?`<details style="margin-top:8px" ${WF.open?'open':''} id="wa_det"><summary>Show the list (${c.length})</summary>
+ <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:13px"><input id="wf_q" placeholder="Find a company" value="${esc(WF.q)}" style="max-width:180px">
+ <select id="wf_st" aria-label="Show"><option value="">all</option><option value="working" ${WF.st=='working'?'selected':''}>working</option><option value="notfound" ${WF.st=='notfound'?'selected':''}>can't read</option><option value="unchecked" ${WF.st=='unchecked'?'selected':''}>not checked yet</option></select>
+ <select id="wf_so" aria-label="Sort"><option value="name">A–Z</option><option value="open" ${WF.so=='open'?'selected':''}>most open roles</option><option value="status" ${WF.so=='status'?'selected':''}>problems first</option></select></div>
+ <div style="max-height:320px;overflow:auto;margin-top:6px">${wfList(c).map(x=>`<div class="pfrow" style="display:flex;gap:8px;align-items:center;padding:3px 0"><span style="flex:1"><b>${esc(x.name||x.slug)}</b>${x.why?`<div class="sub" style="font-size:12px">${esc(x.why)}</div>`:''}</span><span class="pill ${x.status=='working'?'g':x.status=='notfound'?'w':''}">${lab[x.status]}${x.status=='working'&&x.open!=null?' · '+x.open+' open':''}</span><button data-rm="${esc(x.slug)}" style="font-size:12px;padding:2px 8px" title="Stop watching ${esc(x.name||x.slug)}">Remove</button></div>`).join('')}</div>${c.some(x=>x.status=='notfound'&&!(x.ats||[]).includes('wd'))?`<button id="wa_rmnf" style="margin-top:6px;font-size:12px">Remove all “can't read”</button>`:''}</details>`:''}`;
  $('wa_t').oninput=()=>{WADD=$('wa_t').value};
+ if($('wa_det'))$('wa_det').ontoggle=e=>{WF.open=e.target.open};
+ if($('wf_q'))$('wf_q').oninput=e=>{WF.q=e.target.value;const p=e.target.selectionStart;watchDraw();const n=$('wf_q');n.focus();n.setSelectionRange(p,p)};
+ if($('wf_st'))$('wf_st').onchange=e=>{WF.st=e.target.value;watchDraw()};if($('wf_so'))$('wf_so').onchange=e=>{WF.so=e.target.value;watchDraw()};
  const go=async text=>{if(!text.trim())return;$('wa_go').disabled=true;const r=await post('/api/companies/add',{text});if(!r.ok){$('wa_msg').textContent=r.msg||'Could not start.';$('wa_go').disabled=false;return}
   (async function w(){const s=await (await fetch('/api/companies/add/status')).json();$('wa_msg').textContent=s.msg;if(s.running)return setTimeout(w,1200);
    WADD=s.results.filter(x=>!x.ok).map(x=>x.input).join('\n');const out=s.results.map(x=>`<div class="aires ${x.ok?'good':'warn'}" style="margin-top:4px"><b>${esc(x.input)}</b>: ${esc(x.msg)}</div>`).join('');
@@ -655,7 +686,7 @@ function watchDraw(){const box=$('watchbox');if(!box||!WATCH)return;const c=WATC
  $('wa_go').onclick=()=>go($('wa_t').value);
  box.querySelectorAll('[data-sg]').forEach(b=>b.onclick=()=>go(b.dataset.sg));
  box.querySelectorAll('[data-rm]').forEach(b=>b.onclick=async()=>{const r=await post('/api/companies/remove',{slugs:[b.dataset.rm]});if(!r.ok)return toast(r.msg||'Could not remove');toast('Removed');watchLoad()});
- if($('wa_rmnf'))$('wa_rmnf').onclick=async()=>{const sl=WATCH.companies.filter(x=>x.status=='notfound').map(x=>x.slug);if(!await ask('Stop watching '+sl.length+' companies whose careers page could not be found? You can add them again later.',{ok:'Remove',danger:true,noinput:true}))return;const r=await post('/api/companies/remove',{slugs:sl});if(!r.ok)return toast(r.msg||'Could not remove');toast('Removed '+r.removed);watchLoad()}}
+ if($('wa_rmnf'))$('wa_rmnf').onclick=async()=>{const sl=WATCH.companies.filter(x=>x.status=='notfound'&&!(x.ats||[]).includes('wd')).map(x=>x.slug);if(!await ask('Stop watching '+sl.length+' companies whose careers page could not be found? You can add them again later.',{ok:'Remove',danger:true,noinput:true}))return;const r=await post('/api/companies/remove',{slugs:sl});if(!r.ok)return toast(r.msg||'Could not remove');toast('Removed '+r.removed);watchLoad()}}
 $('aichip').onclick=()=>aiOpen(false);
 aiChip().then(s=>{if(s&&s.needs_setup)aiOpen(true)});
 

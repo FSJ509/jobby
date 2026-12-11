@@ -97,7 +97,7 @@ def fetch_gh(slug, get=http_json):
         yield dict(company=slug, ats="greenhouse", id=str(j["id"]), title=j["title"],
                    location=loc, work_type="Remote" if "remote" in loc.lower() else "",
                    emp_type="", posted=j.get("first_published") or j.get("updated_at"),
-                   url=j.get("absolute_url", ""))
+                   updated=j.get("updated_at") or "", url=j.get("absolute_url", ""))
 
 
 def fetch_ab(slug, get=http_json):
@@ -245,9 +245,12 @@ def run(args, get=http_json, slugs=None, now=None, matcher=None):
         (RESULTS / f"digest-{now.astimezone(PACIFIC).strftime('%Y-%m-%d')}.md").write_text(text, encoding="utf-8")
         with open(RESULTS / "all_open_sourcer_roles.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
-            w.writerow(["posted_pt", "company", "title", "type", "location", "url"])
+            w.writerow(["posted_pt", "company", "title", "type", "location", "url", "posted_on", "updated_on"])
             for j in all_jobs:
-                w.writerow([fmt(j["posted_dt"]), j["company"], j["title"], j["tags"], j["location"], j["url"]])
+                up = parse_dt(j.get("updated")) if j.get("updated") else None
+                w.writerow([fmt(j["posted_dt"]), j["company"], j["title"], j["tags"], j["location"], j["url"],
+                            j["posted_dt"].astimezone().date().isoformat() if j["posted_dt"] else "",
+                            up.astimezone().date().isoformat() if up else ""])
     return text, fresh, all_jobs
 
 
