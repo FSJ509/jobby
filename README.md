@@ -32,7 +32,7 @@ Jobby opens at `http://localhost:8765`: in its own app-style window on Windows w
 2. **Knowledge** (left menu): click **Choose a file…** and pick your resume (PDF, Word `.docx`, `.txt` or `.md`), or paste the text. You see a preview with one row per job or section and the contact details removed. Untick anything that is not a true fact, and choose whether Jobby uses it as facts, as a writing sample, or both. Scanned PDFs (a picture of a page) and password-protected PDFs cannot be read; use a Word copy or paste the text.
 3. **⚙ Search settings:** type the job titles you want (or pick a quick start), and choose full-time, part-time or contract.
 4. **Companies** (left menu): Jobby starts you with about 40 well-known companies. Remove any you don't want, and add your own by name or careers-page link with **Add and check**. Big employers on Workday (Walmart, Target, Nvidia, Capital One and others) can be added by name; for any other Workday company, paste its careers link. The list marks any company Jobby can't read, with the reason.
-5. **Run sweep.** Or skip steps 3 to 5 and use **+ Add a job** to paste any link or posting.
+5. **Find new jobs.** Or skip steps 3 to 5 and use **+ Add a job** to paste any link or posting.
 
 ## Stopping, updating, backing up, removing
 - **Stop:** click **Quit Jobby** at the bottom of the left menu. Closing the window alone leaves Jobby running quietly in the background.
