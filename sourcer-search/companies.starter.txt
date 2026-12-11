@@ -2,3 +2,7 @@
 # If you prefer to edit this file: board names go here separated by spaces or new lines. Lines starting with # are ignored.
 # A board name is the part of a careers-page address after the host:
 #   jobs.lever.co/palantir -> palantir      boards.greenhouse.io/stripe -> stripe      jobs.ashbyhq.com/notion -> notion
+# Starter list (checked 2026-12-11; remove any you do not want on the Companies page):
+stripe airbnb figma coinbase discord cloudflare datadog databricks gitlab reddit robinhood duolingo
+asana lyft pinterest dropbox twilio instacart notion openai anthropic plaid brex gusto okta
+squarespace affirm chime palantir linear vercel elastic mongodb samsara toast faire nerdwallet

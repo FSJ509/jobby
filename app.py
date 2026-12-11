@@ -8,7 +8,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 import workshop, job_alerts, smart_add, locfilter, jobfacts, searchprefs
 import resumeimport
-from watchlist import SLUG_OK, parse_company_input, drop_slugs, workday_lines
+from watchlist import SLUG_OK, parse_company_input, drop_slugs, workday_lines, workday_lookup
 
 HERE = Path(__file__).parent
 import profiles, companynames, aisetup
@@ -168,7 +168,9 @@ def sources_summary(step_ok=None):
         bad = [w for w in ex.get("workday", []) if not w.get("ok")]
         good = [w for w in ex.get("workday", []) if w.get("ok")]
         if good: notes.append("Workday: " + ", ".join(f"{w['name']} {w['found']}" for w in good[:8]) + (" more" if len(good) > 8 else "") + " matching.")
-        for w in bad[:5]: notes.append(f"Workday {w['name']}: {w['error']}.")
+        by_err = {}
+        for w in bad: by_err.setdefault(w["error"], []).append(w["name"])
+        for err, names in by_err.items(): notes.append(f"Workday {', '.join(names[:6])}{' and more' if len(names) > 6 else ''}: {err}.")
     bs = load("board_status.json")
     if step_ok.get("boards"): notes.append(f"Job-board step did not finish: {step_ok['boards']}.")
     elif bs:
@@ -780,15 +782,17 @@ def watch_view():
     rows = []
     for sl in watch_slugs():
         b = st.get(sl)
-        rows.append({"slug": sl, "status": "unchecked" if not b else ("working" if b.get("ats") else "notfound"),
-                     "ats": (b or {}).get("ats", []), "open": (b or {}).get("open")})
+        st_ = "unchecked" if not b else ("working" if b.get("ats") else "notfound")
+        rows.append({"slug": sl, "status": st_, "ats": (b or {}).get("ats", []), "open": (b or {}).get("open"),
+                     "why": "No Greenhouse, Lever or Ashby job board uses this name. The company may use another hiring system, or the name is spelled differently on its job board." if st_ == "notfound" else ""})
     try: wst = json.loads((SWEEP_DIR / "state.json").read_text(encoding="utf-8")).get("workday", {})
     except Exception: wst = {}
     try: wl = workday_lines(WD_FILE.read_text(encoding="utf-8")) if WD_FILE.exists() else []
     except Exception: wl = []
     for t, w, site, name in wl:
-        key = f"wd:{t.lower()}|{w.lower()}|{site}"; o = wst.get(key, {}).get("open")
-        rows.append({"slug": key, "name": f"{name} (Workday)", "status": "working" if o is not None else "unchecked", "ats": ["wd"], "open": o})
+        key = f"wd:{t.lower()}|{w.lower()}|{site}"; e = wst.get(key, {}); o = e.get("open")
+        st_ = "notfound" if e.get("error") else ("working" if o is not None or e.get("checked") else "unchecked")
+        rows.append({"slug": key, "name": f"{name} (Workday)", "status": st_, "ats": ["wd"], "open": o, "why": (e.get("error") or "")[:1].upper() + (e.get("error") or "")[1:]})
     try: last = json.loads((SWEEP_DIR / "results" / "last_run.json").read_text(encoding="utf-8"))
     except Exception: last = None
     return {"companies": rows, "last_run": last, "suggest": [x for x in SUGGEST_COMPANIES if x not in {r["slug"] for r in rows}], "sweeps": SWEEPS,
@@ -801,25 +805,51 @@ def _try_board(slug, ats_list, S):
         except Exception: continue
     return None, 0
 
+WD_DIRECTORY_FILE = HERE / "workday_directory.json"
+def workday_directory():
+    try: return json.loads(WD_DIRECTORY_FILE.read_text(encoding="utf-8")).get("companies", {})
+    except Exception: return {}
+
+STARTER_FILE = SWEEP_DIR / "companies.starter.txt"
+STARTER_MARK = SWEEP_DIR / ".starter_added"
+def add_starter_companies():
+    """A new install starts with a checked list of companies, so the first sweep finds something. Only once: if the person
+    later empties the list on purpose, it stays empty. The list is kept out of the download, so updating Jobby never overwrites it."""
+    try:
+        if STARTER_MARK.exists() or watch_slugs() or not STARTER_FILE.exists(): return False
+        (SWEEP_DIR / "companies.txt").write_text(STARTER_FILE.read_text(encoding="utf-8"), encoding="utf-8")
+        if not WD_FILE.exists():
+            WD_FILE.parent.mkdir(parents=True, exist_ok=True)
+            d = workday_directory()
+            WD_FILE.write_text("# Workday careers sites Jobby watches: tenant|wdN|site|Company name\n" + "".join(
+                f"{e['site']}|{n}\n" for n, e in d.items() if e.get("starter")), encoding="utf-8")
+        STARTER_MARK.write_text(date.today().isoformat(), encoding="utf-8")
+        return True
+    except OSError: return False
+
 def add_companies(text):
     from concurrent.futures import ThreadPoolExecutor
-    entries = parse_company_input(text); S = _sweep_mod(); have = set(watch_slugs())
+    entries = parse_company_input(text); S = _sweep_mod(); have = set(watch_slugs()); wdir = workday_directory()
     try: have_wd = {f"wd:{t.lower()}|{w.lower()}|{x}" for t, w, x, _ in workday_lines(WD_FILE.read_text(encoding="utf-8"))} if WD_FILE.exists() else set()
     except Exception: have_wd = set()
     def one(e):
         label, guesses, hint, bad = e
         if bad: return {"input": label, "ok": False, "msg": bad}
+        known = workday_lookup(label, wdir) if not hint else None
+        if known: hint, guesses = "wd", [f"{known[1]}|{known[2]}|{known[3]}"]
         if hint == "wd":
-            t, w, site = guesses[0].split("|"); key = f"wd:{t}|{w}|{site}"
+            t, w, site = guesses[0].split("|"); key = f"wd:{t}|{w}|{site}"; disp = known[0] if known else t.replace("-", " ").title()
             if key in have_wd: return {"input": label, "ok": True, "already": True, "slug": key, "msg": "Already on your list."}
             n = workday_count(t, w, site)
+            if n is None and known: return {"input": label, "ok": False, "msg": f"{disp} uses Workday, but its site did not answer Jobby just now (some sites limit automated checks). Try again in a few minutes, or open {disp}'s careers page, click into the job list, and paste that address."}
             if n is None: return {"input": label, "ok": False, "msg": "Could not read that Workday site. Check the link opens the company's job list, and that you are connected to the internet."}
-            return {"input": label, "ok": True, "slug": key, "ats": "wd", "open": n, "wd": (t, w, site), "msg": f"Found {t} on Workday: {n} open roles in total."}
-        for sl in guesses:
+            return {"input": label, "ok": True, "slug": key, "ats": "wd", "open": n, "wd": (t, w, site, disp), "msg": f"Found {disp} on Workday: {n} open roles in total."}
+        for i, sl in enumerate(guesses):
             if sl in have: return {"input": label, "ok": True, "already": True, "slug": sl, "msg": f"Already on your list ({sl})."}
             ats, n = _try_board(sl, [hint] if hint else list(S.FETCHERS), S)
+            if ats and n == 0 and i > 0: continue     # "Acme Widgets" -> an empty board called "acme" is probably someone else
             if ats: return {"input": label, "ok": True, "slug": sl, "ats": ats, "open": n, "msg": f"Found {sl} on {ATS_NAMES[ats]}: {n} open roles in total."}
-        return {"input": label, "ok": False, "msg": "No Greenhouse, Lever or Ashby careers page found under that name (Workday companies need their careers link). Try the exact name from the company's job-page address (for example jobs.lever.co/NAME), or paste that link."}
+        return {"input": label, "ok": False, "msg": "No Greenhouse, Lever or Ashby careers page found under that name, and it is not in Jobby's list of Workday employers. If the company uses Workday, paste its careers link. Otherwise try the exact name from the company's job-page address (for example jobs.lever.co/NAME)."}
     with ThreadPoolExecutor(max_workers=6) as ex: res = list(ex.map(one, entries))
     new_all = [r for r in res if r["ok"] and not r.get("already")]
     new_wd = [r for r in new_all if r.get("ats") == "wd"]; new = [r for r in new_all if r.get("ats") != "wd"]
@@ -827,7 +857,7 @@ def add_companies(text):
         WD_FILE.parent.mkdir(parents=True, exist_ok=True)
         old_t = WD_FILE.read_text(encoding="utf-8") if WD_FILE.exists() else ""
         with open(WD_FILE, "a", encoding="utf-8") as h:
-            h.write(("" if old_t.endswith("\n") or not old_t else "\n") + "".join(f"{t}|{w}|{x}|{re.sub(r'[|]', ' ', t).replace('-', ' ').title()}\n" for t, w, x in (r["wd"] for r in new_wd)))
+            h.write(("" if old_t.endswith("\n") or not old_t else "\n") + "".join(f"{t}|{w}|{x}|{re.sub(r'[|]', ' ', nm)}\n" for t, w, x, nm in (r["wd"] for r in new_wd)))
         try:
             sf = SWEEP_DIR / "state.json"; st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
             for r in new_wd: st.setdefault("workday", {})[r["slug"]] = {"open": r["open"], "checked": datetime.now().astimezone().isoformat()}
@@ -1180,6 +1210,7 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     bind(REG.reg["active"])
+    add_starter_companies()
     if REG.is_locked(ACTIVE): pass   # data stays unreadable until the PIN is entered in the app
     try: srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
     except OSError: open_ui(); sys.exit()

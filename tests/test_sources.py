@@ -4,6 +4,7 @@ from datetime import date
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import extra_sources as X, board_sources as B, searchprefs
+X.WD_PAUSE = 0
 
 class _M:  # matcher stand-in: keep titles containing "engineer"
     def ok(self, t, *more): return "engineer" in t.lower()
@@ -67,3 +68,27 @@ class BoardTests(unittest.TestCase):
         self.assertEqual((slug, ats), ("acme", "gh")); self.assertEqual(j["url"], "u")
 
 if __name__ == "__main__": unittest.main()
+
+class WorkdayDirectoryTests(unittest.TestCase):
+    def setUp(self):
+        import json, watchlist
+        self.w = watchlist
+        self.d = json.loads((Path(__file__).resolve().parent.parent / "workday_directory.json").read_text(encoding="utf-8"))["companies"]
+    def test_every_entry_is_valid(self):
+        for name in self.d: self.assertIsNotNone(self.w.workday_lookup(name, self.d), name)
+    def test_names_and_aliases(self):
+        self.assertEqual(self.w.workday_lookup("capital one", self.d)[1:], ("capitalone", "wd12", "Capital_One"))
+        self.assertEqual(self.w.workday_lookup("Capital One, Inc.", self.d)[0], "Capital One")
+        self.assertEqual(self.w.workday_lookup("t mobile", self.d)[0], "T-Mobile")
+        self.assertIsNone(self.w.workday_lookup("Stripe", self.d))
+        self.assertIsNone(self.w.workday_lookup("", self.d))
+    def test_bad_entry_refused(self):
+        self.assertIsNone(self.w.workday_lookup("Evil", {"Evil": {"site": "evil.com/x|wd1|S"}}))
+
+class StarterListTests(unittest.TestCase):
+    def test_starter_file_has_names(self):
+        f = Path(__file__).resolve().parent.parent / "sourcer-search" / "companies.starter.txt"
+        names = [w for l in f.read_text(encoding="utf-8").splitlines() if not l.startswith("#") for w in l.split()]
+        self.assertGreater(len(names), 20)
+        import watchlist
+        for n in names: self.assertRegex(n, watchlist.SLUG_OK)

@@ -1,0 +1,26 @@
+{
+ "_about": "Well-known employers whose careers site runs on Workday, so people can type the name instead of pasting a link. Each entry is tenant|wdN|site from https://TENANT.wdN.myworkdayjobs.com/SITE. 'checked' is the date the list was read successfully; entries without it come from the company's public careers address and are checked when someone adds them. 'starter' entries are added for new installs.",
+ "companies": {
+  "Salesforce":   {"site": "salesforce|wd12|External_Career_Site", "starter": true, "checked": "2026-12-11"},
+  "Adobe":        {"site": "adobe|wd5|external_experienced", "checked": "2026-12-11"},
+  "Intel":        {"site": "intel|wd1|External", "starter": true, "checked": "2026-12-11"},
+  "Boeing":       {"site": "boeing|wd1|EXTERNAL_CAREERS", "starter": true, "checked": "2026-12-11"},
+  "Capital One":  {"site": "capitalone|wd12|Capital_One", "starter": true, "checked": "2026-12-11", "aliases": ["capitalone"]},
+  "Nvidia":       {"site": "nvidia|wd5|NVIDIAExternalCareerSite", "checked": "2026-12-11"},
+  "Walmart":      {"site": "walmart|wd5|WalmartExternal"},
+  "Target":       {"site": "target|wd5|targetcareers", "starter": true, "checked": "2026-12-11"},
+  "Dell":         {"site": "dell|wd1|External", "aliases": ["dell technologies"]},
+  "HP":           {"site": "hp|wd5|ExternalCareerSite", "checked": "2026-12-11", "aliases": ["hp inc", "hewlett packard"]},
+  "Mastercard":   {"site": "mastercard|wd1|CorporateCareers", "checked": "2026-12-11"},
+  "Disney":       {"site": "disney|wd5|disneycareer", "aliases": ["walt disney", "the walt disney company"]},
+  "Zillow":       {"site": "zillow|wd5|Zillow_Group_External", "aliases": ["zillow group"]},
+  "CrowdStrike":  {"site": "crowdstrike|wd5|crowdstrikecareers", "checked": "2026-12-11"},
+  "PayPal":       {"site": "paypal|wd1|jobs"},
+  "Workday":      {"site": "workday|wd5|Workday"},
+  "Nike":         {"site": "nike|wd1|nke"},
+  "T-Mobile":     {"site": "tmobile|wd1|External", "aliases": ["tmobile", "t mobile"]},
+  "CVS Health":   {"site": "cvshealth|wd1|CVS_Health_Careers", "starter": true, "checked": "2026-12-11", "aliases": ["cvs", "aetna"]},
+  "Pfizer":       {"site": "pfizer|wd1|PfizerCareers", "checked": "2026-12-11"},
+  "Comcast":      {"site": "comcast|wd5|Comcast_Careers", "aliases": ["xfinity", "nbcuniversal"]}
+ }
+}

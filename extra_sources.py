@@ -43,6 +43,9 @@ def posted_label(raw, today=None):
     return (d.strftime("%a %b ") + str(d.day)) if d else s
 
 
+WD_PAUSE = 1.0   # seconds between Workday requests; sites that see rapid-fire requests start refusing them
+
+
 def _call(url, body, call):
     """One request, with a single polite retry when the site says "too many requests"."""
     for attempt in (0, 1):
@@ -71,7 +74,7 @@ def workday(tenant, wd, site, name, call=http, term=None):
             if ok(p.get("title", ""), p.get("locationsText", "")):
                 rows.append([posted_label(p.get("postedOn", "")), name, p["title"], "", p.get("locationsText", ""), f"{base}/{site}{p.get('externalPath','')}"])
         if len(posts) < 20: break
-        off += 20
+        off += 20; time.sleep(WD_PAUSE)
     return rows
 
 def amazon(call=http):
@@ -94,6 +97,10 @@ def main():
     except Exception as e:
         status["amazon"] = {"ok": False, "error": str(e)[:200]}; print("amazon failed:", e)
     f = HERE / "data" / "workday_sites.txt"
+    state_f = searchprefs.sweep_dir() / "state.json"
+    try: state = json.loads(state_f.read_text(encoding="utf-8")) if state_f.exists() else {}
+    except Exception: state = {}
+    wst = state.setdefault("workday", {}); now = datetime.now().astimezone().isoformat(timespec="seconds")
     if f.exists():
         seen_u = {r[5] for r in rows}
         for line in f.read_text(encoding="utf8").splitlines():
@@ -104,16 +111,21 @@ def main():
             t, wd, site, name = parts; got = 0
             try:
                 for term in words():
+                    time.sleep(WD_PAUSE)
                     new = [r for r in workday(t, wd, site, name, term=term) if r[5] not in seen_u and not seen_u.add(r[5])]
                     rows += new; got += len(new)
                 status["workday"].append({"name": name, "ok": True, "found": got})
+                e0 = wst.setdefault(f"wd:{t.lower()}|{wd.lower()}|{site}", {}); e0.pop("error", None); e0["checked"] = now
             except Exception as e:
                 msg = str(e) if isinstance(e, (Blocked, LookupError)) else "could not be reached (" + str(e)[:120] + ")"
                 status["workday"].append({"name": name, "ok": False, "error": msg}); print("workday failed:", line, e)
+                wst.setdefault(f"wd:{t.lower()}|{wd.lower()}|{site}", {}).update(error=msg, checked=now)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with open(OUT, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh); w.writerow(["posted_pt", "company", "title", "type", "location", "url"]); w.writerows(rows)
     STATUS.write_text(json.dumps(status, indent=1), encoding="utf-8")
+    try: state_f.write_text(json.dumps(state, indent=1), encoding="utf-8")
+    except OSError: pass
     print(f"extra sources: {len(rows)} roles")
 
 if __name__ == "__main__":

@@ -31,12 +31,12 @@ Jobby opens at `http://localhost:8765`: in its own app-style window on Windows w
 1. **Connect an AI** (a screen appears by itself). Choose **No AI connected** to skip it; most features work without one. You can change this later with the **AI … Set up** button.
 2. **Knowledge** (left menu): click **Choose a file…** and pick your resume (PDF, Word `.docx`, `.txt` or `.md`), or paste the text. You see a preview with one row per job or section and the contact details removed. Untick anything that is not a true fact, and choose whether Jobby uses it as facts, as a writing sample, or both. Scanned PDFs (a picture of a page) and password-protected PDFs cannot be read; use a Word copy or paste the text.
 3. **⚙ Search settings:** type the job titles you want (or pick a quick start), and choose full-time, part-time or contract.
-4. **Companies** (left menu): paste company names or careers-page links and click **Add and check**. Jobby tells you right away whether it found each one.
+4. **Companies** (left menu): Jobby starts you with about 40 well-known companies. Remove any you don't want, and add your own by name or careers-page link with **Add and check**. Big employers on Workday (Walmart, Target, Nvidia, Capital One and others) can be added by name; for any other Workday company, paste its careers link. The list marks any company Jobby can't read, with the reason.
 5. **Run sweep.** Or skip steps 3 to 5 and use **+ Add a job** to paste any link or posting.
 
 ## Stopping, updating, backing up, removing
 - **Stop:** click **Quit Jobby** at the bottom of the left menu. Closing the window alone leaves Jobby running quietly in the background.
-- **Update:** quit Jobby, then copy the new files over the old ones. Your `data`, `profiles`, `tailored` and `resume` folders and `profiles.json` hold your information, so do not delete them.
+- **Update:** quit Jobby, then copy the new files over the old ones. Your `data`, `profiles`, `tailored` and `resume` folders, `profiles.json` and `sourcer-search/companies.txt` hold your information, so do not delete them. The download does not include `companies.txt`, so copying new files over never replaces your company list.
 - **Back up:** quit Jobby and copy those same folders to a safe place.
 - **Delete one profile:** profile button, then **Delete…** next to that profile. It asks you to type the name (and the PIN if there is one).
 - **Erase the main profile's data but keep Jobby:** profile button, then **Erase all data…** next to the main profile. You type ERASE to confirm; Jobby overwrites and deletes what it stored (jobs, notes, experience, settings, company list, sweep results) and stops.
