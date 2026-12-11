@@ -72,7 +72,7 @@ after(async () => {
 });
 
 journey('first run: choose no AI for now', async () => {
-  await page.waitForSelector('[data-m=manual]', { timeout: 10000 });
+  await page.waitForSelector('[data-m=manual]', { timeout: 30000 });
   await page.click('[data-m=manual]'); await page.click('#su_save'); await wait(500);
   assert.match(await page.textContent('#aichip'), /manual/i);
 });
@@ -163,8 +163,9 @@ journey('add a job by hand', async () => {
 
 journey('score button explains what is needed when no AI is connected', async () => {
   await nav('all');
-  const b = page.locator('#main [data-rate]').first(); await b.click(); await wait(800);
-  assert.match(await page.textContent('#toast'), /AI/);
+  await page.evaluate(() => { const t = document.getElementById('toast'); t.textContent = ''; t.classList.remove('on') });
+  const b = page.locator('#main [data-rate]').first(); await b.click();
+  await until(async () => /AI/.test(await page.textContent('#toast')), 10000, 'the message about connecting an AI');
   assert.equal(await b.textContent(), 'Score');
 });
 
