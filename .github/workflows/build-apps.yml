@@ -1,13 +1,18 @@
 # Builds the Windows installer and the Mac apps.
 # - On a pull request that touches the app: builds them and attaches them to the run as downloads (for testing).
-# - When a version tag like v1.0.0 is pushed (or a release is made on GitHub): also publishes them on a GitHub release.
+# - When a release is published on GitHub (or a version tag like v1.0.0 is pushed): builds them and attaches them to that release.
 name: Build apps
 
 on:
   pull_request:
   push:
     tags: ["v*"]
+  release:
+    types: [published]
   workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
 
 permissions:
   contents: read
