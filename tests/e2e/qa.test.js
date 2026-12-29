@@ -210,15 +210,50 @@ journey('profiles: a second profile has its own empty job list', async () => {
   assert.ok(await rows().count() > 5, 'main profile lost its jobs');
 });
 
-journey('dark mode and phone-size screen', async () => {
+journey('dark mode', async () => {
   await closeAll(); await page.click('#theme'); await wait(300);
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
   await shot('dark-mode');
   await page.click('#theme');
-  await page.setViewportSize({ width: 390, height: 844 }); await wait(400);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  assert.ok(overflow <= 1, `page is ${overflow}px wider than a phone screen`);
-  await shot('phone'); await page.setViewportSize({ width: 1400, height: 950 });
+});
+
+// Every page and window, at real phone and tablet sizes: nothing may stick out past the edge of the screen.
+const SIZES = { 'small phone': [320, 568], phone: [390, 844], 'phone on its side': [844, 390], tablet: [768, 1024], 'tablet on its side': [1024, 768] };
+for (const [name, [width, height]] of Object.entries(SIZES)) journey(`${name}: every page and window fits the screen`, async () => {
+  await closeAll(); await page.setViewportSize({ width, height });
+  try {
+    const wide = [];
+    const check = async what => { await wait(350);
+      const o = await page.evaluate(() => { const W = document.documentElement.clientWidth, on = [...document.querySelectorAll('.pfov.on,.mv.on,.drawer.on')].pop();
+        const top = on || document.querySelector('.wrap'), out = [];
+        for (const e of top.querySelectorAll('*')) { const r = e.getBoundingClientRect(); if (r.width && r.height && !e.closest('.board,.stats') && (r.right > W + 1 || r.left < -1)) out.push(e.id || e.className || e.tagName) }
+        return document.documentElement.scrollWidth > W + 1 ? ['the page itself', ...out] : out });
+      if (o.length) wide.push(`${what}: ${o.slice(0, 4).join(', ')}`) };
+    for (const v of ['all', 'pipeline', 'companies', 'kb', 'stats', 'mail']) { await page.evaluate(v => { view = v; render() }, v); await check(v + ' page') }
+    await page.evaluate(() => { view = 'all'; render(); showDrawer(D.roles[0].id) }); await check('job details'); await shot(name + ' job details'); await closeAll();
+    await page.evaluate(() => openMV(D.roles.find(r => /Senior Technical Sourcer/.test(r.title)).id)); await check('match view'); await closeAll();
+    for (const [w, f] of [['add a job', 'openAdd()'], ['search settings', 'searchOpen(false)'], ['connect an AI', 'aiOpen(false)'], ['interview steps', 'stepsOpen()'], ['profiles', 'profOpen(false)'], ['email setup', 'emailOpen()']]) {
+      await page.evaluate(f => { eval(f) }, f); await check(w); await closeAll() }
+    assert.deepEqual(wide, [], 'Sticks out past the edge of the screen:\n' + wide.join('\n'));
+  } finally { await closeAll(); await page.setViewportSize({ width: 1400, height: 950 }) }
+});
+
+journey('phone: tabs, menu, filters and moving a job without dragging', async () => {
+  await closeAll(); await page.setViewportSize({ width: 390, height: 844 });
+  try {
+    await page.click('#tabbar [data-v=pipeline]'); await wait(300); assert.equal(await page.textContent('#vt'), 'Pipeline');
+    const card = page.locator('.kc', { hasText: 'Senior Technical Recruiter' });
+    await card.locator('select').selectOption('phone_screen'); await wait(800);
+    assert.equal(await page.locator('.col[data-s=phone_screen] .kc', { hasText: 'Senior Technical Recruiter' }).count(), 1, 'the job did not move to Phone screen');
+    await page.click('#tabbar [data-menu]'); await wait(400); await page.click('aside [data-v=companies]'); await wait(400);
+    assert.equal(await page.textContent('#vt'), 'Companies'); assert.equal(await page.isVisible('aside'), false, 'the menu stayed open');
+    await page.click('#tabbar [data-menu]'); await wait(400); assert.ok(await page.isVisible('#theme') && await page.isVisible('#quitbtn'), 'dark mode and quit are missing from the menu');
+    await page.keyboard.press('Escape'); await wait(400);
+    await page.click('#tabbar [data-v=all]'); await wait(300); assert.equal(await page.isVisible('#fbar'), false);
+    await page.click('#filtbtn'); await page.click('[data-c=remote]'); await wait(300);
+    assert.match(await page.textContent('#filtbtn'), /Filters \(1\)/); await shot('phone filters open');
+    await page.click('[data-c=remote]'); await page.click('#filtbtn'); await wait(200); assert.equal(await page.isVisible('#fbar'), false);
+  } finally { await page.setViewportSize({ width: 1400, height: 950 }) }
 });
 
 journey('the data survives a restart of the page', async () => {
