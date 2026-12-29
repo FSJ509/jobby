@@ -22,7 +22,7 @@ def keep(t, *more):
     m = _m(); return bool(m and m.ok(t, *more))
 
 def words():
-    m = _m(); return (m.terms() if m else [])[:3]
+    m = _m(); return (m.terms() if m else [])[:8]
 
 def remoteok(g=get):
     out = []
@@ -35,15 +35,17 @@ def remoteok(g=get):
     return out
 
 def jobicy(g=get):
-    out, seen = [], set()
+    out, seen, got, err = [], set(), False, None
     for tag in words():
         try: d = g("https://jobicy.com/api/v2/remote-jobs?" + urllib.parse.urlencode({"count": 50, "geo": "usa", "tag": tag}))
-        except Exception: continue
+        except Exception as e: err = e; continue
+        got = True
         for j in d.get("jobs", []):
             if j.get("url") in seen or not keep(j.get("jobTitle", ""), str(j.get("jobType", "")), j.get("jobGeo", "")): continue
             seen.add(j.get("url"))
             out.append(dict(company=j.get("companyName", ""), title=j["jobTitle"], location=j.get("jobGeo", "Remote"), url=j.get("url", ""),
                             posted=j.get("pubDate", ""), board="Jobicy", comp=""))
+    if err and not got: raise err          # every request failed: say so instead of reporting "0 found"
     return out
 
 def adzuna(g=get):

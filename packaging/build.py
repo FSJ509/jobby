@@ -1,6 +1,6 @@
 """Assembles a Jobby app folder around a standalone Python (python-build-standalone).
 
-  python packaging/build.py --target windows|mac|linux --python <extracted python folder> --build <id> --out dist
+  python packaging/build.py --target windows|mac|linux --python <extracted python folder> --build <id> --cacert <cacert.pem> --out dist
 
 windows -> dist/Jobby/            (then packaging/jobby.iss turns it into an installer)
 mac     -> dist/Jobby.app         (then the workflow signs it ad hoc and wraps it in a .dmg)
@@ -46,7 +46,8 @@ def code_files():
     return [f for f in out if f not in SKIP and not f.startswith(SKIP_PREFIX)]
 
 
-def copy_app(dest, build):
+def copy_app(dest, build, cacert):
+    shutil.copyfile(cacert, dest / "cacert.pem")
     files = code_files()
     for rel in files:
         d = dest / "app" / rel; d.parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(ROOT / rel, d)
@@ -64,6 +65,7 @@ def main():
     a.add_argument("--target", required=True, choices=["windows", "mac", "linux"])
     a.add_argument("--python", required=True, help="folder of an extracted python-build-standalone install_only build")
     a.add_argument("--build", required=True, help="version or commit id; a new value makes installed copies refresh their code")
+    a.add_argument("--cacert", required=True, help="cacert.pem from the certifi package (the public list of trusted site certificates)")
     a.add_argument("--version", default="1.0.0")
     a.add_argument("--out", default="dist")
     o = a.parse_args()
@@ -76,13 +78,13 @@ def main():
         main_sh = app / "Contents" / "MacOS" / "Jobby"; main_sh.write_text(MAC_MAIN, encoding="utf-8")
         main_sh.chmod(main_sh.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         shutil.copyfile(HERE / "jobby.icns", res / "jobby.icns")
-        copy_python(o.python, res / "python"); copy_app(res, o.build)
+        copy_python(o.python, res / "python"); copy_app(res, o.build, o.cacert)
         print(app)
     else:
         dest = out / "Jobby"
         if dest.exists(): shutil.rmtree(dest)
         dest.mkdir()
-        copy_python(o.python, dest / "python"); copy_app(dest, o.build)
+        copy_python(o.python, dest / "python"); copy_app(dest, o.build, o.cacert)
         if o.target == "windows": shutil.copyfile(HERE / "jobby.ico", dest / "jobby.ico")
         print(dest)
 

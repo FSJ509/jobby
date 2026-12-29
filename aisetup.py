@@ -1,6 +1,6 @@
 """Helpers for the first-run AI setup screen: what computer is this, what AI is already running, does the chosen one work.
 Stdlib only. Only talks to localhost servers (for detection) or to the address the person typed (for the test)."""
-import json, os, re, subprocess, sys, time, urllib.request
+import json, re, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -57,8 +57,6 @@ def test(conf, llm, parse_json):
     if mode == "manual": return {"ok": True, "grade": "manual", "msg": "Manual mode needs no connection. The app will show you each prompt to copy into any chat assistant, then paste the answer back."}
     u = (conf.get("url") or "").strip()
     if u and not re.match(r"^https?://", u): return {"ok": False, "grade": "fail", "msg": "The address must start with http:// or https://"}
-    if mode in ("openai", "anthropic") and not os.environ.get(conf.get("api_key_env") or "JT_API_KEY"):
-        return {"ok": False, "grade": "fail", "msg": f"The environment variable {conf.get('api_key_env') or 'JT_API_KEY'} isn't set on this computer. Set it to your key, then restart the app. (The key itself is never typed into or stored by this app.)"}
     t0 = time.time()
     try: out = llm(TEST_PROMPT, as_json=True, conf=conf)
     except Exception as e:

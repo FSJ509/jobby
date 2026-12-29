@@ -7,7 +7,7 @@ from email.header import decode_header
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 import workshop, job_alerts, smart_add, locfilter, jobfacts, searchprefs, dates
-import resumeimport, steps, keychain
+import resumeimport, steps, keychain, aiproviders
 from watchlist import SLUG_OK, parse_company_input, drop_slugs, workday_lines, workday_lookup
 
 HERE = Path(__file__).parent
@@ -72,7 +72,7 @@ def db():
     c = sqlite3.connect(DB, timeout=30); c.row_factory = sqlite3.Row; return c
 
 def init():
-    workshop.setup(db=db, cfg=cfg, data=DATA, tailored=TAILORED, fetch_jd=fetch_jd)
+    workshop.setup(db=db, cfg=cfg, data=DATA, tailored=TAILORED, fetch_jd=fetch_jd, profile=ACTIVE)
     c = db()
     c.executescript("""
     CREATE TABLE IF NOT EXISTS roles(
@@ -124,7 +124,12 @@ def meta_set(k, v):
 def norm(s): return re.sub(r"[^a-z0-9]", "", (s or "").lower())
 
 # ---------- sweep + import ----------
-def import_csv(f, source, track_closed=True):
+def unread_names(names):
+    """The ways a company that could not be read this time may be written in the job list."""
+    return {norm(x) for n in names for x in (n, companynames.canon(n, DATA)) if norm(x)}
+
+def import_csv(f, source, track_closed=True, unread=()):
+    """unread: companies this sweep could not read. Their jobs are missing from the file for that reason only, so they stay open."""
     if not f.exists(): return "no CSV"
     today = date.today().isoformat(); c = db(); new = skipped = off_area = 0; urls = set(); lconf = cfg().get("location_filter")
     base = 0 if c.execute("SELECT 1 FROM roles WHERE source=? LIMIT 1", (source,)).fetchone() else 1
@@ -149,14 +154,22 @@ def import_csv(f, source, track_closed=True):
                                          lnote if verdict == "check" else None) if x) or None, base, row.get("comp") or None, posted_on, updated_on))
         new += 1
     if urls and track_closed:
-        for r in c.execute("SELECT id,url FROM roles WHERE source=? AND posting_status='open'", (source,)).fetchall():
+        skip = unread_names(unread); slugs = {str(n).lower() for n in unread}
+        for r in c.execute("SELECT id,url,company FROM roles WHERE source=? AND posting_status='open'", (source,)).fetchall():
+            if norm(r["company"]) in skip or slugs & set(re.split(r"[/?=&]", r["url"].lower())): continue
             if r["url"] not in urls: c.execute("UPDATE roles SET posting_status='possibly_closed' WHERE id=?", (r["id"],))
     c.commit(); c.close()
     return f"{new} new ({skipped} out of scope or duplicate skipped" + (f", {off_area} outside remote/Washington skipped" if off_area else "") + ")"
 
+def _result(name):
+    try: d = json.loads((SWEEP_DIR / "results" / name).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+    except Exception: return {}
+
 def import_all():
-    a = import_csv(SWEEP_DIR / "results" / "all_open_sourcer_roles.csv", "sweep")
-    b = import_csv(SWEEP_DIR / "results" / "extra_sources.csv", "sweep-extra")
+    last, ex = _result("last_run.json"), _result("extra_status.json")
+    missed = [w["name"] for w in ex.get("workday", []) if not w.get("ok")] + ([] if (ex.get("amazon") or {}).get("ok", True) else ["Amazon"])
+    a = import_csv(SWEEP_DIR / "results" / "all_open_sourcer_roles.csv", "sweep", unread=last.get("unread") or {})
+    b = import_csv(SWEEP_DIR / "results" / "extra_sources.csv", "sweep-extra", unread=missed)
     d = import_csv(SWEEP_DIR / "results" / "board_leads.csv", "sweep-board", track_closed=False)
     e = import_csv(SWEEP_DIR / "results" / "alert_leads.csv", "sweep-alert", track_closed=False)
     return f"Career pages: {a}. Amazon/Workday: {b}. Job boards: {d}. Job alerts: {e}."
@@ -165,15 +178,22 @@ def sweep_summary():
     """One honest line about what the career-page step actually did."""
     try: d = json.loads((SWEEP_DIR / "results" / "last_run.json").read_text(encoding="utf-8"))
     except Exception: return ""
-    n, ok_ = d.get("companies", 0), d.get("reached", 0)
+    n, ok_, un = d.get("companies", 0), d.get("reached", 0), d.get("unread") or {}
+    if n and not ok_ and un:
+        why = max(set(un.values()), key=list(un.values()).count)
+        return f"Jobby could not read any of your {n} companies: {why}. Check your internet connection (and any VPN or security software), then click Find new jobs again. "
     if not n: return "No companies are on your list yet, so no career pages were checked (add some on the Companies page). "
-    return (f"Checked {n} companies: {ok_} had a readable careers page" + (f", {n - ok_} could not be read (no connection, or the board name is wrong; see the Companies page)" if n > ok_ else "")
+    return (f"Checked {n} companies: {ok_} had a readable careers page" + (f", {n - ok_} could not be read (the Companies page says why)" if n > ok_ else "")
             + f". {d.get('matching', 0)} open roles match your search ({d.get('fresh', 0)} posted in the last {d.get('hours', 24)} hours). ")
+
+def step_io():
+    """Sweep scripts print job titles. Windows' older text encoding cannot write every character and would stop the script, so both sides use UTF-8."""
+    return dict(capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=NOWIN, env={**os.environ, "PYTHONUTF8": "1"})
 
 def _run_step(script, timeout):
     """Run one sweep script. Returns None when it finished, or a short reason it did not."""
     try:
-        p = subprocess.run([sys.executable, script], cwd=HERE, capture_output=True, text=True, timeout=timeout, creationflags=NOWIN)
+        p = subprocess.run([sys.executable, script], cwd=HERE, timeout=timeout, **step_io())
         sweep_state["log"] = (sweep_state.get("log", "") + "\n" + (p.stdout + p.stderr))[-6000:]
         if p.returncode != 0: return ((p.stderr or p.stdout).strip().splitlines() or ["unknown error"])[-1][:160]
     except subprocess.TimeoutExpired: return f"it took longer than {timeout // 60} minutes and was stopped"
@@ -214,7 +234,7 @@ def run_sweep():
         try:
             try: (SWEEP_DIR / "results" / "last_run.json").unlink()
             except OSError: pass
-            p = subprocess.run([sys.executable, "sourcer_search.py", "--hours", "24"], cwd=SWEEP_DIR, capture_output=True, text=True, timeout=1800, creationflags=NOWIN)
+            p = subprocess.run([sys.executable, "sourcer_search.py", "--hours", "24"], cwd=SWEEP_DIR, timeout=1800, **step_io())
             sweep_state["log"] = (p.stdout + p.stderr)[-3000:]
             career = sweep_summary() if p.returncode == 0 else "The career-page step did not finish (" + ((p.stderr or p.stdout).strip().splitlines() or ["unknown error"])[-1][:160] + "). "
             res = SWEEP_DIR / "results"
@@ -282,13 +302,19 @@ def scheduler():
         try:
             if cfg().get("imap") and time.time() - scheduler.last_mail > 3600: scheduler.last_mail = time.time(); check_mail()
         except Exception: pass
+        try:
+            a = workshop.ai_conf()            # once a day, so models the service has dropped leave the menu
+            if a.get("cloud") and time.time() - scheduler.last_models > 3600 and aiproviders.stale(a) and aiproviders.get_key(a):
+                scheduler.last_models = time.time(); aiproviders.refresh(a)
+        except Exception: pass
         time.sleep(60)
+scheduler.last_models = 0
 scheduler.last_mail = 0
 
 # ---------- local AI (Ollama) ----------
 def ollama(prompt, as_json=False, timeout=600):
     try: return workshop.llm(prompt, as_json=as_json)
-    except workshop.Manual: raise RuntimeError("Scoring needs an automatic AI mode (ollama/openai/anthropic), not manual.")
+    except workshop.Manual: raise RuntimeError("Scoring needs an AI that Jobby can talk to directly. Click the AI button to set one up.")
 
 def profile_text():
     f = DATA / "profile.txt"; return f.read_text(encoding="utf8") if f.exists() else ""
@@ -297,6 +323,36 @@ def score_prompt(r, prof):
     return (f"{prof}\n\nJOB:\nCompany: {r['company']}\nTitle: {r['title']}\nLocation/remote: {r['remote_status']} {r['work_type']}\nComp: {r['comp']}\nNotes: {r['flag']}\n\n"
             "Rate how good a fit this job is for the candidate from 0 to 100 (remote-friendly, IC level, gaming/AI/tech, matches recruiting background, comp). "
             'Reply only JSON: {"score": <int>, "reason": "<one sentence>"}')
+
+AI_FIELDS = ("provider", "mode", "model", "url", "api_key_env")
+def ai_fields(d):
+    """The AI settings in a request from the page, cleaned up. None when they make no sense."""
+    d = {k: str(v).strip()[:500] for k, v in (d if isinstance(d, dict) else {}).items() if k in AI_FIELDS and v is not None}
+    if d.get("mode") not in ("ollama", "openai", "anthropic", "manual"): return None
+    try: a = aiproviders.settle(d)
+    except ValueError: return None             # an address that is not an address
+    return {k: a.get(k) or "" for k in AI_FIELDS}
+
+def ai_models(b):
+    """The model menu for one service. do: list (use the saved copy, ask the service when it is a day old) | refresh |
+    connect (check a pasted key by loading the list with it, then save it) | forget (delete the key) | hide (ids the person does not want to see)."""
+    conf = ai_fields(b.get("ai"))
+    if not conf or conf["mode"] == "manual": return {"ok": False, "msg": "Choose a service first."}
+    a = aiproviders.settle(conf); do = b.get("do") or "list"; msg = ""; ok = True
+    try:
+        if do == "connect":
+            key = "".join(str(b.get("key") or "").split())
+            if not aiproviders.KEY_OK.match(key): return {"ok": False, "msg": "That does not look like a key. Copy the whole key from the service's website and paste it here."}
+            meant = aiproviders.guess_provider(key)
+            if meant and a["provider"] in aiproviders.BY_ID and meant != a["provider"]:
+                return {"ok": False, "meant": meant, "msg": f"That looks like a key for {aiproviders.BY_ID[meant]['name']}, not {a['name']}. Nothing was sent. Choose that service, then connect."}
+            aiproviders.refresh(a, key); how = aiproviders.save_key(a, key)
+            msg = "Connected. Your key is saved in this computer's password store." if how == "saved" else "Connected. This computer has no password store Jobby can use, so the key is only remembered until you quit Jobby."
+        elif do == "forget": aiproviders.forget_key(a); msg = "Key deleted from this computer."
+        elif do == "hide": aiproviders.set_hidden(a, b.get("ids") if isinstance(b.get("ids"), list) else [])
+        elif do == "refresh" or not a["cloud"] or (aiproviders.stale(a) and aiproviders.get_key(a)): aiproviders.refresh(a)
+    except aiproviders.AIError as e: ok, msg = False, str(e)
+    return {"ok": ok, "msg": msg, **aiproviders.menu(a)}
 
 cmp_state = {"running": False, "msg": "", "results": []}
 
@@ -333,18 +389,19 @@ def score_roles(ids=None):
     q = "SELECT * FROM roles WHERE archived=0 AND app_status='not_applied' AND posting_status NOT IN ('closed','possibly_closed')"
     rows = [dict(r) for r in c.execute(q) if (ids is None and r["score"] is None) or (ids and r["id"] in ids)]; c.close()
     ai_state.update(running=True, done=0, total=len(rows), msg=f"Scoring {len(rows)} roles...")
-    prof = profile_text()
+    prof = profile_text(); scored = 0
     try:
         for r in rows:
             p = score_prompt(r, prof)
             try:
-                d = json.loads(ollama(p, as_json=True)); s = max(0, min(100, int(d["score"]))); why = str(d.get("reason", ""))[:300]
+                d = workshop.parse_json(ollama(p, as_json=True)); s = max(0, min(100, int(d["score"]))); why = str(d.get("reason", ""))[:300]
             except RuntimeError: raise
             except Exception: s, why = None, "unparseable"
             if s is not None:
-                c = db(); c.execute("UPDATE roles SET score=?, score_reason=? WHERE id=?", (s, why, r["id"])); c.commit(); c.close()
+                c = db(); c.execute("UPDATE roles SET score=?, score_reason=? WHERE id=?", (s, why, r["id"])); c.commit(); c.close(); scored += 1
             ai_state["done"] += 1
-        ai_state["msg"] = f"Scored {ai_state['done']} roles."
+        missed = len(rows) - scored
+        ai_state["msg"] = f"Scored {scored} roles." + (f" The AI's answer could not be read for {missed}; try those again or pick another model." if missed else "")
     except Exception as e: ai_state["msg"] = str(e)
     ai_state["running"] = False
 
@@ -823,9 +880,9 @@ def watch_view():
     rows = []
     for sl in watch_slugs():
         b = st.get(sl)
-        st_ = "unchecked" if not b else ("working" if b.get("ats") else "notfound")
+        err = (b or {}).get("error"); st_ = "unchecked" if not b else "noanswer" if err else ("working" if b.get("ats") and not b.get("notfound") else "notfound")
         rows.append({"slug": sl, "status": st_, "ats": (b or {}).get("ats", []), "open": (b or {}).get("open"),
-                     "why": "No Greenhouse, Lever or Ashby job board uses this name. The company may use another hiring system, or the name is spelled differently on its job board." if st_ == "notfound" else ""})
+                     "why": f"Last time: {err}. Jobby tries again on every sweep." if err else "No Greenhouse, Lever or Ashby job board uses this name. The company may use another hiring system, or the name is spelled differently on its job board." if st_ == "notfound" else ""})
     try: wst = json.loads((SWEEP_DIR / "state.json").read_text(encoding="utf-8")).get("workday", {})
     except Exception: wst = {}
     try: wl = workday_lines(WD_FILE.read_text(encoding="utf-8")) if WD_FILE.exists() else []
@@ -974,6 +1031,7 @@ def erase_everything(b):
         ok, msg = REG.check_pin(ACTIVE, b.get("pin"))
         if not ok: return {"ok": False, "msg": msg}
     errs = []
+    aiproviders.forget_all()               # AI keys live in the computer's password store, not in these folders
     errs += profiles.wipe_tree(DATA)
     if not searchprefs.dev_layout():       # in an installed copy these folders are Jobby's own; in the author's layout they hold the person's real files
         if TAILORED.exists(): errs += profiles.wipe_tree(TAILORED)
@@ -1046,7 +1104,11 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/profiles/delete":
             with switch_lock:
                 if busy(): return self.send({"ok": False, "msg": "Something is still running. Wait for it to finish."})
-                ok, msg = REG.delete(b.get("id"), b.get("confirm"), b.get("pin")); return self.send({"ok": ok, "msg": msg})
+                try: gone = REG.paths(b.get("id"))["data"]; ai_keys = aiproviders._load(gone).get("keys", [])
+                except Exception: ai_keys = []
+                ok, msg = REG.delete(b.get("id"), b.get("confirm"), b.get("pin"))
+                if ok: aiproviders.forget_all(ai_keys, b.get("id"))
+                return self.send({"ok": ok, "msg": msg})
         return self.send({"error": "not found"}, 404)
     def do_GET(self):
         if not self.local_only(): return
@@ -1066,9 +1128,10 @@ class H(BaseHTTPRequestHandler):
             hw = aisetup.ram_gb(); sg = aisetup.suggestions(); raw = {}
             try: raw = json.loads((DATA / "config.json").read_text(encoding="utf-8-sig"))
             except Exception: pass
-            return self.send({"conf": {k: v for k, v in workshop.ai_conf().items() if k in ("mode", "model", "url", "api_key_env")}, "ram_gb": hw, "tier": aisetup.guess_tier(hw),
+            a = workshop.ai_conf()
+            return self.send({"conf": {k: a.get(k, "") for k in AI_FIELDS + ("name", "cloud")}, "alert": aiproviders.alert(a),
+                              "providers": [{k: x[k] for k in ("id", "name", "keys", "prefix")} for x in aiproviders.PROVIDERS], "ram_gb": hw, "tier": aisetup.guess_tier(hw),
                               "suggest": sg, "detected": aisetup.detect(), "needs_setup": not raw.get("setup_done") and "ai" not in raw and "model" not in raw})
-        if p == "/api/ai/models": return self.send({"models": workshop.installed_models(), "current": workshop.ai_conf().get("model")})
         if p == "/api/mail/status": return self.send(mail_state)
         if p == "/api/mail/setup": return self.send(mail_setup_view())
         if p == "/api/search/setup": return self.send(search_view())
@@ -1152,9 +1215,10 @@ class H(BaseHTTPRequestHandler):
                 cmp_state["running"] = True
             threading.Thread(target=compare_models, args=(b["id"], ms, b.get("note")), daemon=True).start(); return self.send({"ok": True})
         if p == "/api/ai/test":
-            conf = {k: str(v).strip() for k, v in b.items() if k in ("mode", "model", "url", "api_key_env")}
-            if conf.get("mode") not in ("ollama", "openai", "anthropic", "manual"): return self.send({"ok": False, "grade": "fail", "msg": "Choose how to connect first."})
+            conf = ai_fields(b)
+            if not conf: return self.send({"ok": False, "grade": "fail", "msg": "Choose how to connect first."})
             return self.send(aisetup.test(conf, workshop.llm, workshop.parse_json))
+        if p == "/api/ai/models": return self.send(ai_models(b))
         if p == "/api/steps":
             f = DATA / "config.json"; cur = json.loads(f.read_text(encoding="utf-8-sig")) if f.exists() else {}
             new, moves, bad = steps.update(steps.load(cur), b.get("steps"))
@@ -1167,8 +1231,8 @@ class H(BaseHTTPRequestHandler):
             return self.send({"ok": True, "moved": moves})
         if p == "/api/config":
             f = DATA / "config.json"; cur = json.loads(f.read_text(encoding="utf-8-sig")) if f.exists() else {}
-            ai = {k: str(v).strip() for k, v in (b.get("ai") or {}).items() if k in ("mode", "model", "url", "api_key_env")}
-            if ai.get("mode") not in ("ollama", "openai", "anthropic", "manual"): return self.send({"error": "bad mode"}, 400)
+            ai = ai_fields(b.get("ai"))
+            if not ai: return self.send({"error": "bad mode"}, 400)
             cur["ai"] = ai
             if b.get("setup_done"): cur["setup_done"] = True
             f.write_text(json.dumps(cur, indent=2), encoding="utf8"); return self.send({"ok": True})

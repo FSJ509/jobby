@@ -3,9 +3,11 @@ provider-agnostic AI (ollama | openai-compatible | anthropic | manual copy/paste
 import hashlib, json, os, re, urllib.error, urllib.request
 from datetime import datetime
 from pathlib import Path
+import aiproviders
 
 CTX = {}
-def setup(**k): CTX.update(k)
+def setup(**k):
+    CTX.update(k); aiproviders.setup(k["data"], k.get("profile") or "main")
 def db(): return CTX["db"]()
 def cfg(): return CTX["cfg"]()
 
@@ -29,7 +31,7 @@ def ai_conf():
     c = cfg(); a = dict(c.get("ai") or {})
     a.setdefault("mode", "ollama"); a.setdefault("model", c.get("model", "qwen2.5:7b"))
     a.setdefault("url", c.get("ollama_url", "http://localhost:11434") if a["mode"] == "ollama" else "")
-    return a
+    return aiproviders.settle(a)
 
 def is_manual(): return ai_conf()["mode"] == "manual"
 
@@ -52,8 +54,7 @@ def installed_models(a=None):
 
 def norm_conf(d):
     a = dict(d or {}); a["mode"] = a.get("mode") or "ollama"; a.setdefault("model", "")
-    if a["mode"] == "ollama" and not a.get("url"): a["url"] = "http://localhost:11434"
-    return a
+    return aiproviders.settle(a)
 
 def llm(prompt, as_json=False, reply=None, conf=None):
     a = norm_conf(conf) if conf else ai_conf(); m = a["mode"]
@@ -74,20 +75,10 @@ def llm(prompt, as_json=False, reply=None, conf=None):
                 if e.code == 404 and "not found" in err.lower():
                     have = installed_models(a)
                     raise RuntimeError(f"The model '{a['model']}' isn't installed in Ollama. "
-                                       + (f"Installed: {', '.join(have)}. Choose one under Knowledge > AI settings. " if have else "")
+                                       + (f"Installed: {', '.join(have)}. Click the AI button to choose one. " if have else "")
                                        + f"Or install it by running: ollama pull {a['model']}")
                 raise RuntimeError(f"Ollama error {e.code}: {err[:200]}")
-        key = os.environ.get(a.get("api_key_env", "JT_API_KEY"), "")
-        if not key: raise RuntimeError(f"Set the {a.get('api_key_env', 'JT_API_KEY')} environment variable to your API key.")
-        if m == "openai":
-            d = _post((a.get("url") or "https://api.openai.com/v1").rstrip("/") + "/chat/completions",
-                      {"model": a["model"], "temperature": 0.2, "messages": [{"role": "user", "content": prompt}]}, {"Authorization": "Bearer " + key})
-            return d["choices"][0]["message"]["content"]
-        if m == "anthropic":
-            d = _post((a.get("url") or "https://api.anthropic.com").rstrip("/") + "/v1/messages",
-                      {"model": a["model"], "max_tokens": 4096, "temperature": 0.2, "messages": [{"role": "user", "content": prompt}]},
-                      {"x-api-key": key, "anthropic-version": "2023-06-01"})
-            return d["content"][0]["text"]
+        if m in ("openai", "anthropic"): return aiproviders.chat(a, prompt)
         raise RuntimeError(f"Unknown ai mode '{m}'. Use ollama, openai, anthropic or manual.")
     except RuntimeError: raise
     except Exception as e:
@@ -526,4 +517,4 @@ def workshop_state(rid):
     docs = [dict(x) for x in c.execute("SELECT id,kind,version,body,meta,created_at FROM documents WHERE role_id=? AND kind IN ('resume','cover_letter') ORDER BY id DESC", (rid,))]
     ans = [dict(x) for x in c.execute("SELECT id,role AS question,text AS answer FROM kb_entries WHERE job_ref=? AND kind='gap_answer'", (rid,))]
     c.close()
-    return {"analysis": json.loads(an[0]) if an else None, "analysis_at": an[1] if an else None, "docs": docs, "answers": ans, "mode": ai_conf()["mode"]}
+    return {"analysis": json.loads(an[0]) if an else None, "analysis_at": an[1] if an else None, "docs": docs, "answers": ans, "mode": ai_conf()["mode"], "ai_name": ai_conf()["name"], "ai_cloud": ai_conf().get("cloud", False)}
