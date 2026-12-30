@@ -20,6 +20,7 @@ permissions:
 env:
   PBS_RELEASE: "20241016"
   PY_VERSION: "3.12.7"
+  CERTIFI: "2026.11.20"      # public list of trusted site certificates; raise this now and then
 
 jobs:
   tests:
@@ -64,8 +65,10 @@ jobs:
         run: |
           curl -sSL -o py.tgz "https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_RELEASE}/cpython-${PY_VERSION}+${PBS_RELEASE}-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
           mkdir pbs && tar xzf py.tgz -C pbs
+      - name: Get site certificates
+        run: python -m pip install --quiet --no-deps --target certs "certifi==${{ env.CERTIFI }}"
       - name: Assemble app
-        run: python packaging/build.py --target windows --python pbs/python --build "${{ github.sha }}" --version "${{ steps.v.outputs.version }}" --out dist
+        run: python packaging/build.py --target windows --python pbs/python --build "${{ github.sha }}" --version "${{ steps.v.outputs.version }}" --cacert certs/certifi/cacert.pem --out dist
       - name: Smoke test (starts, serves the page, quits)
         shell: bash
         run: |
@@ -74,6 +77,8 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8765/ -o page.html && break; sleep 1; done
           grep -q "<title>Jobby</title>" page.html
           curl -sf -X POST http://127.0.0.1:8765/api/quit -d '{}'
+      - name: The app's own Python reaches job sites and AI services
+        run: dist/Jobby/python/python.exe -B tests/packaged_net_check.py dist/Jobby
       - name: Build installer
         shell: pwsh
         run: |
@@ -110,8 +115,10 @@ jobs:
         run: |
           curl -sSL -o py.tgz "https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_RELEASE}/cpython-${PY_VERSION}+${PBS_RELEASE}-${{ matrix.pbs }}-install_only_stripped.tar.gz"
           mkdir pbs && tar xzf py.tgz -C pbs
+      - name: Get site certificates
+        run: python3 -m pip install --quiet --no-deps --target certs "certifi==$CERTIFI"
       - name: Assemble app
-        run: python3 packaging/build.py --target mac --python pbs/python --build "${{ github.sha }}" --version "${{ steps.v.outputs.version }}" --out dist
+        run: python3 packaging/build.py --target mac --python pbs/python --build "${{ github.sha }}" --version "${{ steps.v.outputs.version }}" --cacert certs/certifi/cacert.pem --out dist
       - name: Sign ad hoc (free; lets it run on Apple Silicon)
         run: codesign --force --deep --sign - dist/Jobby.app && codesign --verify --deep dist/Jobby.app
       - name: Smoke test (opens the app, serves the page, quits)
@@ -121,6 +128,8 @@ jobs:
           grep -q "<title>Jobby</title>" page.html
           test -f "$HOME/Library/Application Support/Jobby/app.py"
           curl -sf -X POST http://127.0.0.1:8765/api/quit -d '{}'
+      - name: The app's own Python reaches job sites and AI services
+        run: dist/Jobby.app/Contents/Resources/python/bin/python3 -B tests/packaged_net_check.py dist/Jobby.app/Contents/Resources
       - name: Make disk image
         run: |
           mkdir dmg && cp -R dist/Jobby.app dmg/ && ln -s /Applications dmg/Applications

@@ -60,7 +60,7 @@ Jobby opens at `http://localhost:8765`: in its own app-style window on Windows w
 - **Back up:** quit Jobby and copy those same folders to a safe place.
 - **Delete one profile:** profile button, then **Delete…** next to that profile. It asks you to type the name (and the PIN if there is one).
 - **Erase the main profile's data but keep Jobby:** profile button, then **Erase all data…** next to the main profile. You type ERASE to confirm; Jobby overwrites and deletes what it stored (jobs, notes, experience, settings, company list, sweep results) and stops.
-- **Erase everything / uninstall:** quit Jobby, then delete the whole Jobby folder (for the app, uninstall it and delete the data folder listed above). If you saved an email password, it is in Windows Credential Manager or the Mac Keychain under "Jobby email"; removing email in the Email tab deletes it. If you set an AI key variable, remove them too (Windows: Start menu, "Edit environment variables for your account"). Deleted files may still exist in backups or synced folders, so see SECURITY.md.
+- **Erase everything / uninstall:** quit Jobby, then delete the whole Jobby folder (for the app, uninstall it and delete the data folder listed above). If you saved an email password, it is in Windows Credential Manager or the Mac Keychain under "Jobby email"; removing email in the Email tab deletes it. AI keys are there too, under "Jobby AI key"; **Delete key** on the AI screen removes one. If you set an AI key variable, remove it too (Windows: Start menu, "Edit environment variables for your account"). Deleted files may still exist in backups or synced folders, so see SECURITY.md.
 
 ## If something goes wrong
 - **"Python is not installed"** or nothing opens: install Python as above, then run the start file again.
@@ -72,11 +72,15 @@ Jobby opens at `http://localhost:8765`: in its own app-style window on Windows w
 ## Choosing an AI
 Pick how you want to connect on the first-run screen (button "AI: ... Set up" any time after):
 - **Ollama** on your computer: free and private. Install from ollama.com, then `ollama pull <model>`. Suggested models by computer size are in `ai_models.json`; they are only suggestions.
-- **LM Studio, llama.cpp, Jan or any OpenAI-style server.** Local ones stay private; a cloud one sends your text to that company.
-- **Anthropic** with your own key. Cloud.
+- **An online AI with your own key:** Claude, ChatGPT, Gemini, OpenRouter, Mistral, Groq, DeepSeek, Grok, or any other service that gives you an "OpenAI compatible" address. Pick the service, paste your key and click **Connect**. Your text is sent to that company.
+- **LM Studio, llama.cpp, Jan** or another AI app on your computer: private, no key needed.
 - **Manual copy and paste**: Jobby writes the prompt, you paste it into any chat assistant and paste the answer back.
 
-Jobby never asks for or stores an API key. You give it the name of an environment variable that holds the key. "Test connection" sends one tiny made-up request (none of your data) and tells you in plain words whether it works. "Compare two models" runs the same task on two models side by side.
+**The model menu** comes straight from the service you chose, so it always shows what that service offers now. Jobby checks once a day, and when you click **Refresh**. A discontinued model leaves the menu by itself, and if it was the one you use, Jobby says so and suggests another. **Choose which to show** hides models you never use.
+
+**Your key** is kept in this computer's password store (Windows Credential Manager, the Mac Keychain, or the Linux Secret Service) and sent only to the service it belongs to. If you set up a key as an environment variable in an older Jobby, that still works.
+
+"Test connection" sends one tiny made-up request (none of your data) and tells you in plain words whether it works. "Compare two models" runs the same task on two models side by side.
 
 ## Your search and region
 - **What to look for** is set on the **Search settings** screen: job-title words to include, words to leave out, full-time / part-time / contract, and remote only. It applies to every part of the sweep.
@@ -103,7 +107,7 @@ Jobby was built and used on one Windows PC, so please read this before relying o
 - **A full sweep across every source.** Job boards change their formats without warning, so a source can stop working. Jobby says which companies it could and could not read.
 - **Workday links.** The link parser is tested, but only a few real Workday sites have been tried.
 - **Email scan setup.** It follows each provider's published IMAP settings, but has not been tried with every provider listed above.
-- **AI connections.** Ollama is the best tested. LM Studio, llama.cpp, Jan, other OpenAI-style servers and Anthropic use standard interfaces but have not each been tried.
+- **AI connections.** Ollama is the best tested. The online services are tested against stand-ins that follow the same rules, and each address is checked, but not every service has been tried with a real key.
 - **Automatic daily sweeps** (`auto_sweep`, `run_daily.bat`).
 - **Screen readers and keyboard-only use.** Some parts are likely not accessible yet.
 - **Python 3.9 to 3.11.** Checked by a code scan for newer-only features, but only run on newer versions.

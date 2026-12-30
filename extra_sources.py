@@ -60,7 +60,7 @@ def _call(url, body, call):
 
 def ok(title, *more): return bool(M and M.ok(title, *more))
 
-def words(): return (M.terms() if M else [])[:3]
+def words(n=3): return (M.terms() if M else [])[:n]      # Workday refuses quick repeat visits, so it gets only the first few
 
 def workday(tenant, wd, site, name, call=http, term=None):
     term = term or (words() or [""])[0]
@@ -80,7 +80,7 @@ def workday(tenant, wd, site, name, call=http, term=None):
 
 def amazon(call=http):
     rows, seen = [], set()
-    for q in words():
+    for q in words(8):
         d = call("https://www.amazon.jobs/en/search.json?" + urllib.parse.urlencode({"base_query": q, "result_limit": 50, "sort": "recent", "country[]": "USA"}))
         for j in d.get("jobs", []):
             u = "https://www.amazon.jobs" + j.get("job_path", "")

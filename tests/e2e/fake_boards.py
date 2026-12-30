@@ -80,6 +80,25 @@ POSTING_PAGE = """<!doctype html><html><head><title>Senior Technical Sourcer - W
 <p>About the role: You will source engineers. Requirements: 5+ years sourcing, Boolean search.</p></body></html>"""
 
 
+# ---- fake AI services: Claude and ChatGPT, with the rules the real ones have
+AI_KEYS = {"sk-ant-qa-0123456789", "sk-proj-qa-0123456789"}
+CLAUDE = [{"type": "model", "id": f"claude-{n}", "display_name": f"Claude {t}", "created_at": d, "max_tokens": 64000} for n, t, d in (
+    ("opus-9", "Opus 9", "2026-11-01T00:00:00Z"), ("sonnet-9", "Sonnet 9", "2026-10-01T00:00:00Z"), ("haiku-9", "Haiku 9", "2026-09-01T00:00:00Z"), ("opus-8", "Opus 8", "2026-05-01T00:00:00Z"))]
+GPT = [{"id": n, "created": 1790000000 - i * 9999999} for i, n in enumerate(("gpt-9", "gpt-9-mini", "gpt-image-9", "text-embedding-9", "gpt-8", "gpt-8-2026-01-01"))]
+
+
+def ai_answer(host, path, key, body):
+    if host == "control": CLAUDE[:] = [m for m in CLAUDE if m["id"] != path.strip("/")]; return 200, {"ok": True}      # a model is discontinued
+    if key not in AI_KEYS: return 401, {"error": {"message": "invalid key"}}
+    models = CLAUDE if host == "api.anthropic.com" else GPT
+    if body is None: return 200, {"data": models, "has_more": False}
+    if body["model"] not in [m["id"] for m in models]: return 404, {"error": {"message": f"model: {body['model']} not found"}}
+    if "temperature" in body: return 400, {"error": {"message": "temperature is not supported with this model"}}
+    text = '```json\n{"score": 83, "reason": "Strong match", "bullet": "Filled 12 roles in 2023"}\n```'
+    if models is CLAUDE: return 200, {"stop_reason": "end_turn", "content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": text}]}
+    return 200, {"choices": [{"finish_reason": "stop", "message": {"content": text}}]}
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
@@ -111,14 +130,21 @@ class H(BaseHTTPRequestHandler):
         if host == "careers.widgetcorp.example": return ("html", POSTING_PAGE)
         return None
 
+    def ai(self, body=None):
+        host, _, path = self.path.lstrip("/").partition("/")
+        if host not in ("api.anthropic.com", "api.openai.com", "control"): return False
+        self.reply(*ai_answer(host, path, self.headers.get("x-api-key") or (self.headers.get("Authorization") or "")[7:], body)); return True
+
     def do_GET(self):
+        if self.ai(): return
         r = self.route()
         if r is None: return self.reply(404, {"error": "not found"})
         if isinstance(r, tuple): return self.reply(200, r[1], "text/html; charset=utf-8")
         self.reply(200, r)
 
     def do_POST(self):
-        n = int(self.headers.get("Content-Length") or 0); self.rfile.read(n)
+        n = int(self.headers.get("Content-Length") or 0); raw = self.rfile.read(n)
+        if self.path.startswith("/api.") and self.ai(json.loads(raw)): return
         m = re.match(r"^/([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com/wday/cxs/", self.path)
         if m:
             code, body, extra = workday(m.group(1)); return self.reply(code, body, extra=extra)

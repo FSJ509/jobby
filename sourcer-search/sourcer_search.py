@@ -21,6 +21,7 @@ import argparse, csv, json, re, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 HERE = Path(__file__).resolve().parent
@@ -137,17 +138,38 @@ def load_slugs():
     return list(dict.fromkeys(slugs))
 
 
+def why_failed(e):
+    """A short, plain reason a job site could not be read. "notfound" means the site answered and has no such company."""
+    if isinstance(e, HTTPError):
+        return "notfound" if e.code == 404 else f"the job site answered with error {e.code}"
+    if "CERTIFICATE_VERIFY_FAILED" in str(e): return "this computer could not confirm the site's security certificate"
+    if isinstance(e, (URLError, OSError)): return "no connection to the job site"
+    return "the job site sent something Jobby could not read"
+
+
+def _fetch(ats, slug, get):
+    """One board, with one more try when the site is only busy for a moment."""
+    try: return list(FETCHERS[ats](slug, get))
+    except HTTPError as e:
+        if e.code != 429 and e.code < 500: raise
+        time.sleep(2)
+        return list(FETCHERS[ats](slug, get))
+
+
 def sweep_company(slug, ats_known, retry_unknown, get=http_json):
-    """Returns (slug, [ats that worked], [jobs])."""
+    """Returns (slug, [ats that worked], [jobs], problem). problem is None when every board asked could be read,
+    "notfound" when every site said it has no such company, otherwise the reason one could not be read."""
     order = ats_known if ats_known else (list(FETCHERS) if retry_unknown else [])
-    worked, jobs = [], []
+    worked, jobs, errors = [], [], []
     for k in order:
         try:
-            jobs += list(FETCHERS[k](slug, get))
+            jobs += _fetch(k, slug, get)
             worked.append(k)
-        except Exception:
-            continue
-    return slug, worked, jobs
+        except Exception as e:
+            errors.append(why_failed(e))
+    real = [x for x in errors if x != "notfound"]
+    if real and (ats_known or not worked): return slug, worked, jobs, real[0]
+    return slug, worked, jobs, "notfound" if errors and not worked else None
 
 
 def match(job, matcher):
@@ -182,23 +204,30 @@ def run(args, get=http_json, slugs=None, now=None, matcher=None):
 
     def todo(slug):
         b = boards.get(slug)
-        if b and b["ats"]:
+        if b and b.get("ats"):
             return slug, b["ats"], True
-        retry = (not b) or parse_dt(b["checked"]) < retry_after
+        # Only a confirmed "no such company" is left alone for a week. Anything else (no connection, a busy site, or an
+        # entry from an older Jobby that did not record the difference) is tried again on every sweep.
+        retry = not b or not b.get("notfound") or not b.get("checked") or parse_dt(b["checked"]) < retry_after
         return slug, [], retry
 
     with ThreadPoolExecutor(max_workers=12) as ex:
         results = list(ex.map(lambda a: sweep_company(a[0], a[1], a[2], get), map(todo, slugs)))
 
     all_jobs, live = [], 0
-    for slug, worked, jobs in results:
-        if worked or slug not in boards:
-            boards[slug] = {"ats": worked, "checked": now.isoformat()}
-        elif not boards[slug]["ats"]:
-            boards[slug]["checked"] = now.isoformat()
-        if worked: live += 1
+    unread = {}                                  # slug -> why it could not be read this time
+    for slug, worked, jobs, problem in results:
+        b = boards.setdefault(slug, {"ats": []})
+        if worked:
+            # keep every board that ever worked: one of two failing today does not mean it is gone
+            b.update(ats=list(dict.fromkeys((b.get("ats") or []) + worked)), checked=now.isoformat(), open=len(jobs)); live += 1
+            b.pop("notfound", None)
+        elif problem == "notfound":
+            b["checked"] = now.isoformat(); b["notfound"] = True
+        if problem and problem != "notfound": b["error"] = unread[slug] = problem
+        else: b.pop("error", None)
+        b.setdefault("open", 0)
         all_jobs += [j for j in jobs if match(j, matcher)]
-        boards.setdefault(slug, {"ats": [], "checked": now.isoformat()})["open"] = len(jobs) if worked else boards.get(slug, {}).get("open", 0)
 
     fresh, newly_seen = [], []
     for j in all_jobs:
@@ -241,7 +270,7 @@ def run(args, get=http_json, slugs=None, now=None, matcher=None):
 
     if not args.selftest:
         (RESULTS / "last_run.json").write_text(json.dumps({"when": now.isoformat(), "companies": len(slugs), "reached": live,
-                                                           "matching": len(all_jobs), "fresh": len(fresh), "hours": args.hours}), encoding="utf-8")
+                                                           "matching": len(all_jobs), "fresh": len(fresh), "hours": args.hours, "unread": unread}), encoding="utf-8")
         (RESULTS / f"digest-{now.astimezone(PACIFIC).strftime('%Y-%m-%d')}.md").write_text(text, encoding="utf-8")
         with open(RESULTS / "all_open_sourcer_roles.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)

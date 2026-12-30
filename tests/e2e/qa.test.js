@@ -12,7 +12,7 @@ const { chromium } = require('playwright');
 const ROOT = path.resolve(__dirname, '..', '..');
 const OUT = path.join(__dirname, 'output');
 const PY = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-let home, fake, app, browser, page, base, problems = [], shotN = 0;
+let home, fake, fakeUrl, app, browser, page, base, problems = [], shotN = 0;
 
 const freePort = () => new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)) }) });
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -46,8 +46,9 @@ before(async () => {
 
   const fport = await freePort();
   fake = spawn(PY, [path.join(__dirname, 'fake_boards.py'), String(fport)], { stdio: 'ignore' });
+  fakeUrl = `http://127.0.0.1:${fport}`;
   const env = { ...process.env, JOBBY_FAKE_NET: `http://127.0.0.1:${fport}`, PYTHONPATH: path.join(__dirname, 'fakenet'),
-    PYTHONUNBUFFERED: '1', NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', HTTP_PROXY: '', HTTPS_PROXY: '', http_proxy: '', https_proxy: '' };
+    PYTHONUNBUFFERED: '1', JOBBY_NO_KEYCHAIN: '1', NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', HTTP_PROXY: '', HTTPS_PROXY: '', http_proxy: '', https_proxy: '' };
   app = spawn(PY, ['app.py', '--no-browser'], { cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'] });
   base = await new Promise((res, rej) => {
     let out = ''; const t = setTimeout(() => rej(new Error('Jobby did not start:\n' + out)), 30000);
@@ -167,6 +168,49 @@ journey('score button explains what is needed when no AI is connected', async ()
   const b = page.locator('#main [data-rate]').first(); await b.click();
   await until(async () => /AI/.test(await page.textContent('#toast')), 10000, 'the message about connecting an AI');
   assert.equal(await b.textContent(), 'Score');
+});
+
+const aiReady = async () => { await until(async () => !/Loading models|Checking your key/.test(await page.innerText('#pfov')), 15000, 'the model list') };
+journey('connect Claude with a pasted key and pick from the live model list', async () => {
+  await closeAll(); await page.click('#aichip'); await page.waitForSelector('[data-m=cloud]');
+  await page.click('[data-m=cloud]'); await aiReady();
+  await page.fill('#su_key', 'sk-ant-wrong-key-000'); await page.click('#su_conn');
+  await until(async () => /did not accept the key/.test(await page.innerText('#pfov')), 15000, 'the wrong-key message');
+  await page.fill('#su_key', 'sk-ant-qa-0123456789'); await page.click('#su_conn');
+  await page.waitForSelector('#su_pick', { timeout: 15000 });
+  assert.equal(await page.inputValue('#su_pick'), 'claude-opus-9');
+  assert.deepEqual(await page.$$eval('#su_pick optgroup', a => a.map(x => x.label)), ['Claude Opus', 'Claude Sonnet', 'Claude Haiku']);
+  await page.click('#su_test'); await until(async () => /Works\./.test(await page.innerText('#pfov')), 20000, 'the connection test to pass');
+  await shot('claude-connected');
+  await page.click('#su_save'); await until(async () => /claude-opus-9/.test(await page.textContent('#aichip')), 15000, 'the AI button to show the model');
+});
+
+journey('score a job with Claude', async () => {
+  await closeAll(); await nav('all'); await page.locator('#main [data-rate]').first().click();
+  await until(async () => await page.locator('#main .ring').count() > 0, 30000, 'the score ring');
+  assert.match(await page.locator('#main .ring').first().textContent(), /83/);
+});
+
+journey('hide a model, and a discontinued model leaves the menu', async () => {
+  await page.click('#aichip'); await page.waitForSelector('#su_pick'); await aiReady();
+  await page.click('#su_mng'); await page.uncheck('[data-mid="claude-haiku-9"]'); await wait(300);
+  await fetch(fakeUrl + '/control/claude-opus-9'); await page.click('#su_ref'); await wait(300); await aiReady();
+  const ids = await page.$$eval('#su_pick optgroup option', a => a.map(x => x.value));
+  assert.deepEqual(ids, ['claude-opus-8', 'claude-sonnet-9'].sort((a, b) => ids.indexOf(a) - ids.indexOf(b)));
+  assert.match(await page.innerText('#pfov'), /no longer offers claude-opus-9/);
+  await shot('model-discontinued');
+  await page.click('#su_best'); await page.click('#su_save');
+  await until(async () => /claude-(sonnet-9|opus-8)/.test(await page.textContent('#aichip')), 15000, 'the replacement model');
+});
+
+journey('pasting a ChatGPT key switches the service by itself', async () => {
+  await page.click('#aichip'); await page.waitForSelector('#su_newkey'); await aiReady(); await page.click('#su_newkey');
+  await page.fill('#su_key', 'sk-proj-qa-0123456789'); await until(async () => await page.inputValue('#su_prov') === 'openai', 5000, 'the service to switch');
+  await aiReady(); await page.click('#su_conn'); await page.waitForSelector('#su_pick', { timeout: 15000 });
+  const ids = await page.$$eval('#su_pick optgroup option', a => a.map(x => x.value));
+  assert.deepEqual(ids, ['gpt-9', 'gpt-9-mini', 'gpt-8', 'gpt-8-2026-01-01']);
+  await shot('chatgpt-connected'); await page.click('#su_x'); await wait(300);
+  assert.match(await page.textContent('#aichip'), /claude/, 'closing without saving must not change the AI');
 });
 
 journey('knowledge: import a resume by pasting it', async () => {
