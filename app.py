@@ -1,7 +1,7 @@
-"""Jobby - local, token-free. Python 3.9+ stdlib only.  Run: python app.py  (http://localhost:8765)
+"""Jobby - local. Python 3.9+ stdlib only.  Run: python app.py  (http://localhost:8765)
 Features: SQLite tracker, daily auto-sweep, Amazon/Workday adapters, local-AI (Ollama) scoring + tailoring,
 stats, company notes, calendar (.ics) export, optional IMAP email watching."""
-import csv, email, email.utils, hashlib, imaplib, json, os, quopri, re, sqlite3, subprocess, sys, threading, time, urllib.request, webbrowser
+import csv, email, email.utils, hashlib, hmac, imaplib, json, os, quopri, re, secrets, sqlite3, subprocess, sys, threading, time, urllib.request, webbrowser
 from datetime import date, datetime, timedelta
 from email.header import decode_header
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -773,15 +773,54 @@ def ics(rid):
             f"UID:{rid}-{stamp}@jobtracker\r\nDTSTAMP:{stamp}\r\n{when}\r\nSUMMARY:{esc(what + ': ' + r['title'] + ' - ' + r['company'])}\r\n"
             f"DESCRIPTION:{esc((r['apply_url'] or r['url']) + chr(10) + (r['notes'] or ''))}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n").encode()
 
-def jobby_already_running():
-    """True when the program on our port is Jobby itself (not some other app that happens to use 8765)."""
+# ---------- only the person who started Jobby may use it ----------
+# Every signed-in person on a computer can reach 127.0.0.1, so the address alone proves nothing. Each start makes a new secret key, kept
+# in a file only this person's account can read. Opening Jobby from its shortcut hands the browser a ticket that works once; the browser
+# swaps it for a cookie holding the key, and every page of data needs that cookie.
+KEY = secrets.token_urlsafe(32); KEY_FILE = HERE / ".jobby_key"
+TICKET_LIFE = 600; tickets = {}; ticket_lock = threading.Lock()
+
+def write_key_file():
+    try:
+        KEY_FILE.unlink(missing_ok=True)
+        with os.fdopen(os.open(KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f: json.dump({"port": PORT, "key": KEY}, f)
+    except OSError as e: print(f"Jobby could not save its key file, so opening it a second time will not work: {e}")
+
+def new_ticket():
+    t = secrets.token_urlsafe(24)
+    with ticket_lock: tickets[t] = time.monotonic() + TICKET_LIFE
+    return t
+
+def use_ticket(t):
+    with ticket_lock:
+        now = time.monotonic()
+        for old in [k for k, end in tickets.items() if end < now]: del tickets[old]
+        return tickets.pop(t, None) is not None
+
+def same(a, b): return hmac.compare_digest(str(a or "").encode("utf-8", "replace"), b.encode())
+
+LOCKED_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Open Jobby</title></head>
+<body style="margin:20vh auto;padding:0 20px;text-align:center;font:16px/1.5 system-ui;max-width:520px"><h2>Open Jobby from its shortcut</h2>
+<p>To keep your information private, Jobby only opens in a window it started itself. Open it the way you normally do (its shortcut, app icon or start file), even if it is already running. You can close this page.</p></body></html>""".encode()
+
+def running_copy():
+    """(port, ticket) of this person's Jobby that is already running, or None."""
+    try:
+        d = json.loads(KEY_FILE.read_text(encoding="utf-8")); port = int(d["port"])
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/ticket", data=b"{}", headers={"X-Jobby-Key": d["key"]})
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))       # the key must never go through a proxy
+        with direct.open(req, timeout=3) as r: return port, str(json.loads(r.read())["ticket"])
+    except Exception: return None
+
+def older_jobby_running():
+    """True when the program on our port is a Jobby from before keys (1.1.0 or earlier), left running during an update."""
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/profiles", timeout=3) as r:
             d = json.loads(r.read().decode("utf-8", "replace")); return isinstance(d, dict) and "active" in d
     except Exception: return False
 
-def open_ui():
-    url = f"http://localhost:{PORT}"
+def open_ui(port, ticket=None):
+    url = f"http://localhost:{port}/" + (f"?ticket={ticket}" if ticket else "")
     for base in [os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), os.environ.get("LOCALAPPDATA", "")]:
         for rel in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"):
             p = os.path.join(base, rel)
@@ -1074,6 +1113,16 @@ class H(BaseHTTPRequestHandler):
         org = self.headers.get("Origin")
         if self.headers.get("Host", "") in ok_hosts and (org is None or org in {"http://" + h for h in ok_hosts}): return True
         self.send({"error": "forbidden"}, 403); return False
+    def has_key(self):
+        """True for the browser (or second start) of the person who started this Jobby."""
+        if same(self.headers.get("X-Jobby-Key"), KEY): return True
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == f"jobby_{PORT}" and same(v, KEY): return True
+        return False
+    def allowed(self):
+        if self.has_key(): return True
+        self.send({"error": "not_opened_here"}, 401); return False
     def gate(self, p):
         """Profile safety checks for every data route. Returns True when the request may go on."""
         if not p.startswith("/api/") or p.startswith("/api/profiles"): return True
@@ -1113,6 +1162,11 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_only(): return
         p = self.path
+        if p.startswith("/?ticket="):
+            if not use_ticket(p[9:]) and not self.has_key(): return self.send(LOCKED_PAGE, 401, "text/html; charset=utf-8")
+            return self.send(b"", 303, "text/plain", {"Location": "/", "Set-Cookie": f"jobby_{PORT}={KEY}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict"})
+        if p == "/" and not self.has_key(): return self.send(LOCKED_PAGE, 401, "text/html; charset=utf-8")
+        if p.startswith("/api/") and not self.allowed(): return
         if p.startswith("/api/profiles"): return self.profiles_api(p)
         if p == "/fonts/InterVariable.woff2": return self.send((HERE / "fonts" / "InterVariable.woff2").read_bytes(), ctype="font/woff2")
         if not self.gate(p): return
@@ -1168,6 +1222,8 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/quit":
             if busy(): return self.send({"ok": False, "msg": "Jobby is still working on something. Wait for it to finish, then quit."})
             self.send({"ok": True}); threading.Thread(target=lambda: (time.sleep(0.4), os._exit(0)), daemon=True).start(); return
+        if not self.allowed(): return          # quitting (above) needs no key, so the uninstaller can always stop Jobby
+        if p == "/api/ticket": return self.send({"ticket": new_ticket()})
         if p.startswith("/api/profiles"): return self.profiles_api(p, b)
         if not self.gate(p): return
         if p == "/api/erase":
@@ -1328,20 +1384,31 @@ class H(BaseHTTPRequestHandler):
             return self.send({"ok": True})
         self.send({"error": "not found"}, 404)
 
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"      # on Windows "reuse" would let two programs share the port at once
+
 if __name__ == "__main__":
+    mine = running_copy()
+    if mine: open_ui(*mine); sys.exit()                         # second double-click: just show the running Jobby
     bind(REG.reg["active"])
     add_starter_companies()
     if REG.is_locked(ACTIVE): pass   # data stays unreadable until the PIN is entered in the app
-    try: srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
+    try: srv = Server(("127.0.0.1", PORT), H)
     except OSError:
-        if jobby_already_running(): open_ui(); sys.exit()      # second double-click: just show the running Jobby
+        for _ in range(3):                                      # two quick double-clicks: the first Jobby may still be starting
+            mine = running_copy()
+            if mine: open_ui(*mine); sys.exit()
+            time.sleep(0.5)
+        if older_jobby_running(): open_ui(PORT); sys.exit()
         srv = None
         for PORT in range(8766, 8786):                          # another program has 8765: use the next free port
-            try: srv = ThreadingHTTPServer(("127.0.0.1", PORT), H); break
+            try: srv = Server(("127.0.0.1", PORT), H); break
             except OSError: continue
         if srv is None: print("Jobby could not start: ports 8765 to 8785 are all in use by other programs."); sys.exit(1)
+    write_key_file()
     threading.Thread(target=scheduler, daemon=True).start()
     print(f"Jobby running at http://localhost:{PORT}  (Ctrl+C to stop)")
-    if "--no-browser" not in sys.argv: open_ui()
+    if sys.stdout and sys.stdout.isatty(): print(f"If no window opens, use this link (it works once, for 10 minutes): http://localhost:{PORT}/?ticket={new_ticket()}")
+    if "--no-browser" not in sys.argv: open_ui(PORT, new_ticket())
     try: srv.serve_forever()
     except KeyboardInterrupt: pass

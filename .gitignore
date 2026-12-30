@@ -1,6 +1,7 @@
 data/
 profiles/
 profiles.json
+.jobby_key
 tailored/
 resume/
 digests/

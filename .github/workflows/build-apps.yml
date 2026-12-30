@@ -18,8 +18,8 @@ permissions:
   contents: read
 
 env:
-  PBS_RELEASE: "20241016"
-  PY_VERSION: "3.12.7"
+  PBS_RELEASE: "20261215"      # update this, the version and the three checksums below together, a few times a year (security fixes)
+  PY_VERSION: "3.12.16"
   CERTIFI: "2026.11.20"      # public list of trusted site certificates; raise this now and then
 
 jobs:
@@ -63,7 +63,8 @@ jobs:
       - name: Get standalone Python
         shell: bash
         run: |
-          curl -sSL -o py.tgz "https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_RELEASE}/cpython-${PY_VERSION}+${PBS_RELEASE}-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+          curl -fsSL -o py.tgz "https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_RELEASE}/cpython-${PY_VERSION}+${PBS_RELEASE}-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+          echo "51ce1061f62891598a63d3adefd55d4e6381ac82f2d2dbc7fe352511789831da  py.tgz" | sha256sum -c -      # stop if the download is not the exact file expected
           mkdir pbs && tar xzf py.tgz -C pbs
       - name: Get site certificates
         run: python -m pip install --quiet --no-deps --target certs "certifi==${{ env.CERTIFI }}"
@@ -74,8 +75,10 @@ jobs:
         run: |
           export JOBBY_HOME="$RUNNER_TEMP/jobbyhome"
           dist/Jobby/python/python.exe dist/Jobby/launcher.py --no-browser &
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8765/ -o page.html && break; sleep 1; done
+          key() { python -c 'import json,sys; print(json.load(open(sys.argv[1]))["key"])' "$JOBBY_HOME/.jobby_key" 2>/dev/null; }
+          for i in $(seq 1 30); do curl -sf -H "X-Jobby-Key: $(key)" http://127.0.0.1:8765/ -o page.html && break; sleep 1; done
           grep -q "<title>Jobby</title>" page.html
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/api/roles)" = 401      # nobody gets in without the key
           curl -sf -X POST http://127.0.0.1:8765/api/quit -d '{}'
       - name: The app's own Python reaches job sites and AI services
         run: dist/Jobby/python/python.exe -B tests/packaged_net_check.py dist/Jobby
@@ -99,9 +102,11 @@ jobs:
         include:
           - arch: arm64
             pbs: aarch64-apple-darwin
+            sha256: 608715a9847420a9928bdf8d2fb8138b85fdd688880a5f957c25513160597255
             runner: macos-latest
           - arch: intel
             pbs: x86_64-apple-darwin
+            sha256: c6383b7e07bfda82bde259e716b1a66b57e794601bc883c4a60a14d5685fa995
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
     steps:
@@ -113,7 +118,8 @@ jobs:
           echo "version=$V" >> "$GITHUB_OUTPUT"
       - name: Get standalone Python
         run: |
-          curl -sSL -o py.tgz "https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_RELEASE}/cpython-${PY_VERSION}+${PBS_RELEASE}-${{ matrix.pbs }}-install_only_stripped.tar.gz"
+          curl -fsSL -o py.tgz "https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_RELEASE}/cpython-${PY_VERSION}+${PBS_RELEASE}-${{ matrix.pbs }}-install_only_stripped.tar.gz"
+          echo "${{ matrix.sha256 }}  py.tgz" | shasum -a 256 -c -      # stop if the download is not the exact file expected
           mkdir pbs && tar xzf py.tgz -C pbs
       - name: Get site certificates
         run: python3 -m pip install --quiet --no-deps --target certs "certifi==$CERTIFI"
@@ -124,8 +130,10 @@ jobs:
       - name: Smoke test (opens the app, serves the page, quits)
         run: |
           open dist/Jobby.app --args --no-browser
-          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8765/ -o page.html && break; sleep 1; done
+          key() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["key"])' "$HOME/Library/Application Support/Jobby/.jobby_key" 2>/dev/null; }
+          for i in $(seq 1 40); do curl -sf -H "X-Jobby-Key: $(key)" http://127.0.0.1:8765/ -o page.html && break; sleep 1; done
           grep -q "<title>Jobby</title>" page.html
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/api/roles)" = 401      # nobody gets in without the key
           test -f "$HOME/Library/Application Support/Jobby/app.py"
           curl -sf -X POST http://127.0.0.1:8765/api/quit -d '{}'
       - name: The app's own Python reaches job sites and AI services

@@ -42,10 +42,10 @@ To update, download and install the new version over the old one. To uninstall: 
 
 **3. Start it.**
 - **Windows:** double-click `start_jobby.bat`.
-- **Mac or Linux:** open Terminal, go to the Jobby folder (`cd` and drag the folder into the window), and run `sh start_jobby.sh`. Then open `http://127.0.0.1:8765` in your browser if it did not open by itself.
+- **Mac or Linux:** open Terminal, go to the Jobby folder (`cd` and drag the folder into the window), and run `sh start_jobby.sh`. If no window opens by itself, copy the one-time link it prints into your browser.
 - Or, anywhere: `python app.py` (or `python3 app.py`).
 
-Jobby opens at `http://localhost:8765`: in its own app-style window on Windows when Edge or Chrome is installed, otherwise in your browser. Nothing is sent anywhere when it starts, and it does not search the web until you ask.
+Jobby opens at `http://localhost:8765`: in its own app-style window on Windows when Edge or Chrome is installed, otherwise in your browser. Always open it this way: typing the address yourself, or opening it from another account on the computer, shows a page asking you to use the shortcut. Nothing is sent anywhere when it starts, and it does not search the web until you ask.
 
 **4. First run, in this order:**
 1. **Connect an AI** (a screen appears by itself). Choose **No AI connected** to skip it; most features work without one. You can change this later with the **AI … Set up** button.
@@ -64,6 +64,7 @@ Jobby opens at `http://localhost:8765`: in its own app-style window on Windows w
 
 ## If something goes wrong
 - **"Python is not installed"** or nothing opens: install Python as above, then run the start file again.
+- **"Open Jobby from its shortcut" appears:** Jobby was restarted, or you opened its address directly. Start Jobby the normal way; if it is already running, that just opens a new window.
 - **A different page or error appears at localhost:8765:** another program is using that port. Quit it, or quit and restart Jobby.
 - **The AI "Test connection" fails:** the message says what it could not reach. For Ollama, make sure it is running and you have downloaded a model (`ollama pull <model>`).
 - **Email test fails:** use an app password, not your normal one. Paste it in the Email tab and save again.

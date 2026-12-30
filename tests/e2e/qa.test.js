@@ -17,7 +17,8 @@ let home, fake, fakeUrl, app, browser, page, base, problems = [], shotN = 0;
 const freePort = () => new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)) }) });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const shot = async name => { await page.screenshot({ path: path.join(OUT, `${String(++shotN).padStart(2, '0')}-${name}.png`) }).catch(() => {}) };
-const api = async (p, body) => (await fetch(base + p, body ? { method: 'POST', body: JSON.stringify(body) } : {})).json();
+const key = () => JSON.parse(fs.readFileSync(path.join(home, '.jobby_key'), 'utf8')).key;
+const api = async (p, body) => (await fetch(base + p, { headers: { 'X-Jobby-Key': key() }, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) })).json();
 const rows = () => page.locator('#main .row[data-id]');
 const rowTitles = async () => page.$$eval('#main .row[data-id] .ti', a => a.map(x => x.textContent.trim()));
 const closeAll = () => page.evaluate(() => { for (const id of ['pfov', 'mv']) document.getElementById(id).classList.remove('on'); try { closeD() } catch (e) {} });
@@ -62,7 +63,8 @@ before(async () => {
   page.on('console', m => { if (m.type() === 'error') problems.push('Console error: ' + m.text()) });
   page.on('response', r => { if (r.status() >= 500) problems.push(`Server error ${r.status()} on ${r.url()}`) });
   page.on('dialog', d => d.accept(d.type() === 'prompt' ? (d.defaultValue() || 'ok') : undefined).catch(() => {}));
-  await page.goto(base); await wait(1500);
+  await page.goto(`${base}/?ticket=${(await api('/api/ticket', {})).ticket}`); await wait(1500);
+  assert.equal(page.url(), base + '/', 'the one-time ticket should not stay in the address');
 });
 
 after(async () => {

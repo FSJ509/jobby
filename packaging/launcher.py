@@ -44,6 +44,9 @@ def use_certs():
 
 def main():
     home = user_dir(); home.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":                                   # Windows already keeps other accounts out of this folder
+        try: home.chmod(0o700)
+        except OSError: pass
     if sys.stdout is None or sys.stderr is None:          # started without a console (Windows pythonw, Mac app)
         log = open(home / "jobby.log", "a", encoding="utf-8", buffering=1)
         sys.stdout = sys.stdout or log; sys.stderr = sys.stderr or log
