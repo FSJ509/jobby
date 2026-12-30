@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HERE = Path(__file__).resolve().parent
-SKIP_PREFIX = ("tests/", "packaging/", ".github/")
+SKIP_PREFIX = ("tests/", "packaging/", ".github/", "docs/")
 SKIP = {".gitignore", "start_jobby.bat", "start_jobby.sh", "sourcer-search/run_daily.bat"}
 
 INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
