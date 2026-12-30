@@ -312,7 +312,7 @@ let PROFID=null;
 const _fetch=window.fetch.bind(window);
 window.fetch=async(u,o={})=>{const api=typeof u=='string'&&u.startsWith('/api/')&&!u.startsWith('/api/profiles');
  if(api&&PROFID)o={...o,headers:{...(o.headers||{}),'X-Profile':PROFID}};
- const r=await _fetch(u,o);if(api&&r.status==423)profOpen(true);else if(api&&r.status==409)location.reload();return r};
+ const r=await _fetch(u,o);if(api&&r.status==401)location.reload();else if(api&&r.status==423)profOpen(true);else if(api&&r.status==409)location.reload();return r};
 const FKEY='jobby.filters';let FL=Object.assign({within:'',company:'',loc:'',step:''},JSON.parse(localStorage.getItem(FKEY)||'{}'));const saveFL=()=>localStorage.setItem(FKEY,JSON.stringify({...FL,sort:$('sort').value}));
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.slice(0,10).split('-');return MON[+m-1]+' '+(+dd)+(D.today&&y!=D.today.slice(0,4)?', '+y:'')};
@@ -687,7 +687,7 @@ document.addEventListener('click',async e=>{if(e.target.id!='nm_go')return;e.tar
 
 // ---------------- profiles ----------------
 let PF=null;
-async function profLoad(){PF=await (await _fetch('/api/profiles')).json();PROFID=PF.active;const a=PF.profiles.find(p=>p.active);$('profbtn').textContent='Switch profile';$('profchip').textContent='Profile: '+(a?a.name:'?')+(a&&a.pin?' 🔒':'');document.title='Jobby – '+(a?a.name:'');return PF}
+async function profLoad(){const pr=await _fetch('/api/profiles');if(pr.status==401)return location.reload();PF=await pr.json();PROFID=PF.active;const a=PF.profiles.find(p=>p.active);$('profbtn').textContent='Switch profile';$('profchip').textContent='Profile: '+(a?a.name:'?')+(a&&a.pin?' 🔒':'');document.title='Jobby – '+(a?a.name:'');return PF}
 async function pp(u,b){return (await _fetch(u,{method:'POST',body:JSON.stringify(b||{})})).json()}
 async function profOpen(locked){await profLoad();const a=PF.profiles.find(p=>p.active),ov=$('pfov');ov.classList.add('on');
  if(locked&&a&&!a.unlocked){ov.innerHTML=`<div class="pfbox"><h3 style="margin:0">🔒 ${esc(a.name)} is locked</h3><div class="sub">Enter the PIN to open this profile.</div><input id="pf_pin" type="password" autocomplete="off" placeholder="PIN"><div style="display:flex;gap:8px"><button class="p" id="pf_un">Unlock</button><button id="pf_sw">Use another profile</button></div><div class="sub" id="pf_m"></div></div>`;
